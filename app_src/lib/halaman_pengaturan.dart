@@ -5,6 +5,7 @@ import 'daftar_ruas.dart';
 import 'gudang.dart';
 import 'halaman_tentang.dart';
 import 'info_app.dart';
+import 'tautan.dart';
 
 class HalamanPengaturan extends StatefulWidget {
   final Gudang gudang;
@@ -19,6 +20,7 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
   Gudang get g => widget.gudang;
   late final _url = TextEditingController(text: g.baca('url'));
   late final _kode = TextEditingController(text: g.baca('kode'));
+  late final _web = TextEditingController(text: g.baca('website', alamatWebsiteBawaan));
   late bool _tulisan = g.baca('tulisan', '0') == '1';
   late bool _galeri = g.baca('galeri', '1') == '1';
   late String _ukuran = g.baca('ukuran', 'Sedang');
@@ -31,6 +33,7 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
   void dispose() {
     _url.dispose();
     _kode.dispose();
+    _web.dispose();
     super.dispose();
   }
 
@@ -92,6 +95,16 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
           obscureText: true,
           decoration: const InputDecoration(labelText: 'Kode akses petugas', border: OutlineInputBorder()),
           onChanged: (v) => g.tulis('kode', v.trim()),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _web,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+              labelText: 'Alamat website peta',
+              helperText: 'Dipakai tab Peta dan tautan bagikan',
+              border: OutlineInputBorder()),
+          onChanged: (v) => g.tulis('website', v.trim()),
         ),
         const SizedBox(height: 8),
         Align(

@@ -15,6 +15,17 @@ if 'WRITE_EXTERNAL_STORAGE' not in s:   # penyimpanan galeri sampai Android 10 (
     s = s.replace('<application', '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" tools:replace="android:maxSdkVersion"/>\n    <application', 1)
 if 'requestLegacyExternalStorage' not in s:   # album galeri di Android 10
     s = s.replace('<application', '<application android:requestLegacyExternalStorage="true"', 1)
+if 'android:scheme="surveijalan"' not in s:   # tautan surveijalan://foto/ID dari tombol "Buka di aplikasi" di website
+    filt = (
+        '        <intent-filter>\n'
+        '            <action android:name="android.intent.action.VIEW"/>\n'
+        '            <category android:name="android.intent.category.DEFAULT"/>\n'
+        '            <category android:name="android.intent.category.BROWSABLE"/>\n'
+        '            <data android:scheme="surveijalan"/>\n'
+        '        </intent-filter>\n'
+        '        <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>\n'
+    )
+    s = s.replace('</activity>', filt + '        </activity>', 1)
 s = re.sub(r'android:label="[^"]*"', 'android:label="Survei Jalan"', s, count=1)
 open(p, 'w', encoding='utf-8').write(s)
 print('Manifest diperbarui')

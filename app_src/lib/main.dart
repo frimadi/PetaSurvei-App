@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'gudang.dart';
 import 'halaman_antrean.dart';
 import 'halaman_pengaturan.dart';
+import 'halaman_peta.dart';
+import 'tautan.dart';
 import 'daftar_ruas.dart';
 import 'halaman_survei.dart';
 import 'pengunggah.dart';
@@ -46,6 +49,9 @@ class Beranda extends StatefulWidget {
 class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
   int _tab = 0;
   Timer? _timer;
+  final ValueNotifier<String?> _fotoMasuk = ValueNotifier<String?>(null);
+  bool _petaDibuka = false; // WebView baru dibuat saat tab Peta pertama kali dibuka
+  StreamSubscription<Uri>? _langganan;
 
   @override
   void initState() {
@@ -57,6 +63,20 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
     widget.pengunggah.kirimSemua();
     widget.daftarRuas.perbaruiOtomatis();
     WidgetsBinding.instance.addPostFrameCallback((_) => _infoGaleri());
+    // Tautan surveijalan://foto/ID (dari tombol "Buka di aplikasi" di website).
+    final al = AppLinks();
+    al.getInitialLink().then(_tautanMasuk).catchError((_) {});
+    _langganan = al.uriLinkStream.listen(_tautanMasuk, onError: (_) {});
+  }
+
+  void _tautanMasuk(Uri? u) {
+    final id = idFotoDariTautan(u);
+    if (id == null || !mounted) return;
+    setState(() {
+      _petaDibuka = true;
+      _tab = 2;
+    });
+    _fotoMasuk.value = id;
   }
 
   /// Pemberitahuan sekali: foto disalin ke galeri HP.
@@ -95,6 +115,8 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
   @override
   void dispose() {
     _timer?.cancel();
+    _langganan?.cancel();
+    _fotoMasuk.dispose();
     widget.gudang.removeListener(_cek);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -103,19 +125,41 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     // Halaman dibangun ulang saat berpindah tab, sehingga kamera dan GPS mati saat tidak dipakai.
-    final halaman = [
-      HalamanSurvei(gudang: widget.gudang, daftarRuas: widget.daftarRuas),
-      HalamanAntrean(gudang: widget.gudang, pengunggah: widget.pengunggah, daftarRuas: widget.daftarRuas),
-      HalamanPengaturan(gudang: widget.gudang, daftarRuas: widget.daftarRuas),
-    ][_tab];
+    // Tab Peta (WebView) dipertahankan agar tidak memuat ulang tiap kali berpindah.
+    Widget? halaman;
+    switch (_tab) {
+      case 0:
+        halaman = HalamanSurvei(gudang: widget.gudang, daftarRuas: widget.daftarRuas);
+        break;
+      case 1:
+        halaman = HalamanAntrean(gudang: widget.gudang, pengunggah: widget.pengunggah, daftarRuas: widget.daftarRuas);
+        break;
+      case 3:
+        halaman = HalamanPengaturan(gudang: widget.gudang, daftarRuas: widget.daftarRuas);
+        break;
+    }
     return Scaffold(
-      body: halaman,
+      body: Stack(children: [
+        if (_petaDibuka)
+          Offstage(
+            offstage: _tab != 2,
+            child: TickerMode(
+              enabled: _tab == 2,
+              child: HalamanPeta(key: const ValueKey('peta'), gudang: widget.gudang, fotoMasuk: _fotoMasuk),
+            ),
+          ),
+        if (halaman != null) Positioned.fill(child: KeyedSubtree(key: ValueKey('tab$_tab'), child: halaman)),
+      ]),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) => setState(() {
+          _tab = i;
+          if (i == 2) _petaDibuka = true;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.camera_alt_outlined), label: 'Survei'),
           NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Antrean'),
+          NavigationDestination(icon: Icon(Icons.map_outlined), label: 'Peta'),
           NavigationDestination(icon: Icon(Icons.settings_outlined), label: 'Pengaturan'),
         ],
       ),

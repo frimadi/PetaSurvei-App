@@ -2,7 +2,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'daftar_ruas.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'gudang.dart';
+import 'tautan.dart';
 import 'pengunggah.dart';
 import 'pilih_ruas.dart';
 import 'sta.dart';
@@ -247,6 +250,64 @@ class _HalamanDetailState extends State<HalamanDetail> {
   void _pesan(String t) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
+  Future<void> _bukaUrl(String url) async {
+    try {
+      final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!ok && mounted) _pesan('Tidak bisa membuka Google Maps.');
+    } catch (_) {
+      if (mounted) _pesan('Tidak bisa membuka Google Maps.');
+    }
+  }
+
+  /// Bagikan titik: teks + tautan Maps (+ tautan website bila foto sudah terkirim).
+  /// Foto yang belum terkirim dilampirkan langsung dari HP.
+  Future<void> _bagikan(Titik t) async {
+    final terkirim = t.status == 'terkirim';
+    final pesan = susunPesanBagikan(
+      id: t.id,
+      ruas: t.ruas,
+      idRuas: t.idRuas,
+      sta: t.sta,
+      kondisi: t.kondisi,
+      waktuIso: t.waktu,
+      lat: t.lat,
+      lon: t.lon,
+      akurasi: t.akurasi,
+      bearing: t.bearing,
+      petugas: t.petugas,
+      catatan: t.catatan,
+      website: widget.gudang.baca('website', alamatWebsiteBawaan),
+      terkirim: terkirim,
+    );
+    try {
+      if (terkirim) {
+        await Share.share(pesan);
+      } else {
+        await Share.shareXFiles([XFile(widget.gudang.jalur(t))], text: pesan);
+      }
+    } catch (_) {
+      if (mounted) _pesan('Tidak bisa membuka menu bagikan.');
+    }
+  }
+
+  Widget _tombolLokasi(Titik t) => Wrap(spacing: 8, runSpacing: 4, children: [
+        OutlinedButton.icon(
+          onPressed: () => _bukaUrl(urlMaps(t.lat, t.lon)),
+          icon: const Icon(Icons.place_outlined),
+          label: const Text('Maps'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _bukaUrl(urlRute(t.lat, t.lon)),
+          icon: const Icon(Icons.directions_outlined),
+          label: const Text('Rute'),
+        ),
+        OutlinedButton.icon(
+          onPressed: () => _bagikan(t),
+          icon: const Icon(Icons.share_outlined),
+          label: const Text('Bagikan'),
+        ),
+      ]);
+
   /// Menyimpan isian foto [id] bila ada yang berubah. Mengembalikan false bila isian tidak sah.
   Future<bool> _simpanId(String id, {bool tampilPesan = true}) async {
     final t = _cari(id);
@@ -403,6 +464,8 @@ class _HalamanDetailState extends State<HalamanDetail> {
               child: Text('Arah kompas tidak terbaca saat foto diambil. Isi manual.',
                   style: TextStyle(color: Colors.orange)),
             ),
+          const SizedBox(height: 8),
+          _tombolLokasi(t),
           const SizedBox(height: 12),
           PilihRuas(
             daftar: widget.daftarRuas,

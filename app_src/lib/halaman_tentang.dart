@@ -78,6 +78,11 @@ class HalamanTentang extends StatelessWidget {
         _langkah(6, 'Periksa dan ubah',
             'Di Antrean, ketuk foto untuk melihat detail dan geser ke foto lain. Semua isian bisa diubah, termasuk '
             'foto yang sudah terkirim (perubahan ikut dikirim ke Drive). Tahan foto untuk memilih dan menghapus dari HP.'),
+        _langkah(7, 'Cek lokasi dan bagikan',
+            'Di detail foto, tombol Maps membuka titik di Google Maps, Rute memulai navigasi, dan Bagikan mengirim data dan tautan '
+            'lewat WhatsApp atau aplikasi lain. Penerima yang membuka tautan melihat foto dan peta di website, lalu dapat mengetuk '
+            '"Buka di aplikasi". Tab Peta menampilkan website survei di dalam aplikasi (butuh internet). '
+            'Untuk navigasi tanpa sinyal, unduh peta offline Kotawaringin Timur di Google Maps.'),
         _judul(context, 'Catatan penting'),
         const Text(
             '• Foto asli juga disalin ke album "Survei Jalan" di galeri HP (bisa dimatikan di Pengaturan). Hapus dari HP di aplikasi tidak menghapus salinan galeri maupun foto di Drive.\n'
