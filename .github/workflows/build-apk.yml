@@ -20,10 +20,21 @@ jobs:
         run: flutter create --platforms=android --org id.go.kotim --project-name peta_survei_app build_app
       - name: Pasang kode aplikasi
         run: |
-          rm -rf build_app/lib build_app/test
+          rm -rf build_app/lib build_app/test build_app/assets
           cp -r app_src/lib build_app/lib
+          cp -r app_src/assets build_app/assets
           cp app_src/pubspec.yaml build_app/pubspec.yaml
           python3 tool/patch_manifest.py build_app/android/app/src/main/AndroidManifest.xml
+      - name: Atur minSdk 24 (syarat plugin galeri)
+        run: |
+          f=$(ls build_app/android/app/build.gradle.kts build_app/android/app/build.gradle 2>/dev/null | head -1)
+          sed -i -E 's/minSdk(Version)?( =)? *flutter\.minSdkVersion/minSdk\1\2 24/' "$f"
+          grep -n "minSdk" "$f"
+      - name: Pasang ikon aplikasi
+        run: |
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp app_icon/ic_launcher-$d.png build_app/android/app/src/main/res/mipmap-$d/ic_launcher.png
+          done
       - name: Matikan lint-vital (bug plugin kamera)
         run: |
           mkdir -p ~/.gradle/init.d
@@ -36,12 +47,29 @@ jobs:
             }
           }
           EOF
+      - name: Pasang kunci tanda tangan tetap
+        env:
+          KUNCI: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p ~/.android
+          if [ -n "$KUNCI" ]; then
+            echo "$KUNCI" | base64 -d > ~/.android/debug.keystore
+            echo "Kunci tanda tangan tetap terpasang."
+          else
+            echo "::warning::Secret DEBUG_KEYSTORE_BASE64 belum diisi. APK memakai kunci sementara dan TIDAK bisa memperbarui aplikasi lama (data aplikasi akan hilang saat dicopot)."
+          fi
       - name: Bangun APK
         working-directory: build_app
         run: |
           flutter pub get
           flutter build apk --release
+      - name: Beri nama berkas APK
+        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk SurveiJalan-v0.9.apk
+      - name: Cetak sidik jari tanda tangan (harus sama di setiap build)
+        run: |
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          "$AS" verify --print-certs SurveiJalan-v0.9.apk | grep -i "SHA-256" || true
       - uses: actions/upload-artifact@v4
         with:
-          name: peta-survei-apk
-          path: build_app/build/app/outputs/flutter-apk/app-release.apk
+          name: survei-jalan-apk
+          path: SurveiJalan-v0.9.apk
