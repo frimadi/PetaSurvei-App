@@ -16,29 +16,31 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Buat kerangka proyek Android
-        run: flutter create --platforms=android --org id.go.kotim --project-name peta_survei_app build_app
-      - name: Pasang kode aplikasi
+      - name: "[1] Buat kerangka proyek Android"
+        run: |
+          mkdir -p logs
+          flutter create --platforms=android --org id.go.kotim --project-name peta_survei_app build_app
+      - name: "[2] Pasang kode aplikasi"
         run: |
           rm -rf build_app/lib build_app/test build_app/assets
           cp -r app_src/lib build_app/lib
           cp -r app_src/assets build_app/assets
           cp app_src/pubspec.yaml build_app/pubspec.yaml
           python3 tool/patch_manifest.py build_app/android/app/src/main/AndroidManifest.xml
-      - name: Atur minSdk 24 (syarat plugin galeri)
+      - name: "[3] Atur minSdk 24 (syarat plugin galeri)"
         run: |
           f=$(ls build_app/android/app/build.gradle.kts build_app/android/app/build.gradle 2>/dev/null | head -1)
           sed -i -E 's/minSdk(Version)?( =)? *flutter\.minSdkVersion/minSdk\1\2 24/' "$f"
           grep -n "minSdk" "$f"
-      - name: Pasang ikon aplikasi
+      - name: "[4] Pasang ikon aplikasi"
         run: |
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             cp app_icon/ic_launcher-$d.png build_app/android/app/src/main/res/mipmap-$d/ic_launcher.png
           done
-      - name: Matikan lint-vital (bug plugin kamera)
+      - name: "[5] Matikan lint-vital (bug plugin kamera)"
         run: |
           mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/nolint.gradle <<'EOF'
+          cat > ~/.gradle/init.d/nolint.gradle <<'EOF2'
           allprojects {
             tasks.configureEach { t ->
               if (t.name.startsWith("lintVital")) {
@@ -46,8 +48,8 @@ jobs:
               }
             }
           }
-          EOF
-      - name: Pasang kunci tanda tangan tetap
+          EOF2
+      - name: "[6] Pasang kunci tanda tangan tetap"
         env:
           KUNCI: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
@@ -58,18 +60,44 @@ jobs:
           else
             echo "::warning::Secret DEBUG_KEYSTORE_BASE64 belum diisi. APK memakai kunci sementara dan TIDAK bisa memperbarui aplikasi lama (data aplikasi akan hilang saat dicopot)."
           fi
-      - name: Bangun APK
+      - name: "[7] Uji logika murni (cluster, impor, ekspor, trase)"
+        continue-on-error: true
+        run: |
+          mkdir -p logs
+          set -o pipefail
+          dart run tests/uji_v010.dart 2>&1 | tee logs/uji.log
+      - name: "[8] Unduh paket (pub get)"
         working-directory: build_app
         run: |
-          flutter pub get
-          flutter build apk --release
-      - name: Beri nama berkas APK
-        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk SurveiJalan-v0.9.apk
-      - name: Cetak sidik jari tanda tangan (harus sama di setiap build)
+          set -o pipefail
+          flutter pub get 2>&1 | tee ../logs/pubget.log
+      - name: "[9] Periksa kode (flutter analyze, hanya galat yang menggagalkan)"
+        working-directory: build_app
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos --no-fatal-warnings 2>&1 | tee ../logs/analyze.log
+      - name: "[10] Bangun APK"
+        working-directory: build_app
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee ../logs/build.log
+      - name: "[11] Beri nama berkas APK"
+        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk SurveiJalan-v0.10.apk
+      - name: "[12] Cetak sidik jari tanda tangan (harus sama di setiap build)"
         run: |
           AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
-          "$AS" verify --print-certs SurveiJalan-v0.9.apk | grep -i "SHA-256" || true
+          "$AS" verify --print-certs SurveiJalan-v0.10.apk | grep -i "SHA-256" || true
+      - name: "[13] Ringkasan per fitur (tanda galat)"
+        if: always()
+        run: python3 tool/ringkas_galat.py logs
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: survei-jalan-apk
-          path: SurveiJalan-v0.9.apk
+          path: SurveiJalan-v0.10.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log-build
+          path: logs/
+          if-no-files-found: ignore
