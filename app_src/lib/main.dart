@@ -7,6 +7,7 @@ import 'halaman_antrean.dart';
 import 'halaman_pengaturan.dart';
 import 'halaman_peta.dart';
 import 'tautan.dart';
+import 'titik_server.dart';
 import 'daftar_ruas.dart';
 import 'halaman_survei.dart';
 import 'pengunggah.dart';
@@ -18,21 +19,26 @@ Future<void> main() async {
   await gudang.muat();
   final daftarRuas = DaftarRuas(gudang);
   await daftarRuas.muat();
-  runApp(SurveiJalanApp(gudang: gudang, pengunggah: Pengunggah(gudang), daftarRuas: daftarRuas));
+  final titikServer = TitikServer(gudang);
+  await titikServer.muat();
+  runApp(SurveiJalanApp(
+      gudang: gudang, pengunggah: Pengunggah(gudang), daftarRuas: daftarRuas, titikServer: titikServer));
 }
 
 class SurveiJalanApp extends StatelessWidget {
   final Gudang gudang;
   final Pengunggah pengunggah;
   final DaftarRuas daftarRuas;
-  const SurveiJalanApp({super.key, required this.gudang, required this.pengunggah, required this.daftarRuas});
+  final TitikServer titikServer;
+  const SurveiJalanApp(
+      {super.key, required this.gudang, required this.pengunggah, required this.daftarRuas, required this.titikServer});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Survei Jalan',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF2F6F6A)),
-        home: Beranda(gudang: gudang, pengunggah: pengunggah, daftarRuas: daftarRuas),
+        home: Beranda(gudang: gudang, pengunggah: pengunggah, daftarRuas: daftarRuas, titikServer: titikServer),
       );
 }
 
@@ -40,7 +46,9 @@ class Beranda extends StatefulWidget {
   final Gudang gudang;
   final Pengunggah pengunggah;
   final DaftarRuas daftarRuas;
-  const Beranda({super.key, required this.gudang, required this.pengunggah, required this.daftarRuas});
+  final TitikServer titikServer;
+  const Beranda(
+      {super.key, required this.gudang, required this.pengunggah, required this.daftarRuas, required this.titikServer});
 
   @override
   State<Beranda> createState() => _BerandaState();
@@ -50,7 +58,6 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
   int _tab = 0;
   Timer? _timer;
   final ValueNotifier<String?> _fotoMasuk = ValueNotifier<String?>(null);
-  bool _petaDibuka = false; // WebView baru dibuat saat tab Peta pertama kali dibuka
   StreamSubscription<Uri>? _langganan;
 
   @override
@@ -72,10 +79,7 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
   void _tautanMasuk(Uri? u) {
     final id = idFotoDariTautan(u);
     if (id == null || !mounted) return;
-    setState(() {
-      _petaDibuka = true;
-      _tab = 2;
-    });
+    setState(() => _tab = 2);
     _fotoMasuk.value = id;
   }
 
@@ -125,8 +129,8 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     // Halaman dibangun ulang saat berpindah tab, sehingga kamera dan GPS mati saat tidak dipakai.
-    // Tab Peta (WebView) dipertahankan agar tidak memuat ulang tiap kali berpindah.
-    Widget? halaman;
+    // Tidak ada WebView yang disembunyikan di bawah tab lain (itu penyebab layar blank di v0.8).
+    Widget halaman;
     switch (_tab) {
       case 0:
         halaman = HalamanSurvei(gudang: widget.gudang, daftarRuas: widget.daftarRuas);
@@ -134,28 +138,22 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
       case 1:
         halaman = HalamanAntrean(gudang: widget.gudang, pengunggah: widget.pengunggah, daftarRuas: widget.daftarRuas);
         break;
-      case 3:
+      case 2:
+        halaman = HalamanPeta(
+            gudang: widget.gudang,
+            daftarRuas: widget.daftarRuas,
+            titikServer: widget.titikServer,
+            fotoMasuk: _fotoMasuk);
+        break;
+      default:
         halaman = HalamanPengaturan(gudang: widget.gudang, daftarRuas: widget.daftarRuas);
         break;
     }
     return Scaffold(
-      body: Stack(children: [
-        if (_petaDibuka)
-          Offstage(
-            offstage: _tab != 2,
-            child: TickerMode(
-              enabled: _tab == 2,
-              child: HalamanPeta(key: const ValueKey('peta'), gudang: widget.gudang, fotoMasuk: _fotoMasuk),
-            ),
-          ),
-        if (halaman != null) Positioned.fill(child: KeyedSubtree(key: ValueKey('tab$_tab'), child: halaman)),
-      ]),
+      body: KeyedSubtree(key: ValueKey('tab$_tab'), child: halaman),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() {
-          _tab = i;
-          if (i == 2) _petaDibuka = true;
-        }),
+        onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.camera_alt_outlined), label: 'Survei'),
           NavigationDestination(icon: Icon(Icons.photo_library_outlined), label: 'Antrean'),

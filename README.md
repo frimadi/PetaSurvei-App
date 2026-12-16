@@ -1,5 +1,5 @@
-# Survei Jalan (aplikasi Android) v0.8
-Kode di `app_src/`, APK dibangun oleh GitHub Actions (`.github/workflows/build-apk.yml`). Ikon di `app_icon/`. Skrip Drive: `apps-script/kode.gs`.
+# Survei Jalan (aplikasi Android) v0.9
+Kode di `app_src/` (data trase untuk peta offline di `app_src/assets/data/`), APK dibangun oleh GitHub Actions (`.github/workflows/build-apk.yml`). Ikon di `app_icon/`. Skrip Drive: `apps-script/kode.gs`.
 
 # Peta Survei - Aplikasi Android (tahap 2)
 

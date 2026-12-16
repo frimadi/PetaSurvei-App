@@ -1,7 +1,7 @@
 name: peta_survei_app
 description: Survei Jalan - aplikasi survei foto bergeotag untuk Bina Marga.
 publish_to: none
-version: 0.8.0+8
+version: 0.9.0+9
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -21,6 +21,10 @@ dependencies:
   share_plus: ">=10.0.0 <14.0.0"
   webview_flutter: ^4.10.0
   app_links: ">=6.0.0 <8.0.0"
+  flutter_map: ">=7.0.0 <9.0.0"
+  latlong2: ^0.9.1
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/data/

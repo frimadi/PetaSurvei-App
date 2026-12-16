@@ -102,7 +102,7 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
           keyboardType: TextInputType.url,
           decoration: const InputDecoration(
               labelText: 'Alamat website peta',
-              helperText: 'Dipakai tab Peta dan tautan bagikan',
+              helperText: 'Dipakai untuk Peta online dan tautan bagikan',
               border: OutlineInputBorder()),
           onChanged: (v) => g.tulis('website', v.trim()),
         ),

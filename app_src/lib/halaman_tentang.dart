@@ -81,8 +81,10 @@ class HalamanTentang extends StatelessWidget {
         _langkah(7, 'Cek lokasi dan bagikan',
             'Di detail foto, tombol Maps membuka titik di Google Maps, Rute memulai navigasi, dan Bagikan mengirim data dan tautan '
             'lewat WhatsApp atau aplikasi lain. Penerima yang membuka tautan melihat foto dan peta di website, lalu dapat mengetuk '
-            '"Buka di aplikasi". Tab Peta menampilkan website survei di dalam aplikasi (butuh internet). '
-            'Untuk navigasi tanpa sinyal, unduh peta offline Kotawaringin Timur di Google Maps.'),
+            '"Buka di aplikasi". Tab Peta digambar oleh aplikasi dari data yang tersimpan di HP (trase SK Jalan, batas kecamatan, titik desa, titik survei), '
+            'sehingga bisa dipakai tanpa sinyal: cari jalan atau titik, lihat titik terdekat, dan lihat posisi Anda. '
+            'Ketuk tombol segarkan di tab Peta saat ada sinyal untuk mengunduh titik terbaru. Peta dasar (OSM/satelit) hanya tampil bila ada sinyal. '
+            'Peta online (website) ada di menu titik tiga. Untuk navigasi jalan tanpa sinyal, unduh peta offline Kotawaringin Timur di Google Maps.'),
         _judul(context, 'Catatan penting'),
         const Text(
             '• Foto asli juga disalin ke album "Survei Jalan" di galeri HP (bisa dimatikan di Pengaturan). Hapus dari HP di aplikasi tidak menghapus salinan galeri maupun foto di Drive.\n'
