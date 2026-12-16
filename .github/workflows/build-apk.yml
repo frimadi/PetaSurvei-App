@@ -37,7 +37,7 @@ jobs:
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             cp app_icon/ic_launcher-$d.png build_app/android/app/src/main/res/mipmap-$d/ic_launcher.png
           done
-      - name: "[5] Matikan lint-vital (bug plugin kamera)"
+      - name: "[5] Matikan lint-vital dan paksa compileSdk 36 untuk semua plugin"
         run: |
           mkdir -p ~/.gradle/init.d
           cat > ~/.gradle/init.d/nolint.gradle <<'EOF2'
@@ -45,6 +45,16 @@ jobs:
             tasks.configureEach { t ->
               if (t.name.startsWith("lintVital")) {
                 t.enabled = false
+              }
+            }
+            afterEvaluate { p ->
+              if (p.name != "app" && p.hasProperty("android")) {
+                try {
+                  p.android.compileSdk = 36
+                  println("compileSdk 36 dipasang untuk plugin: " + p.name)
+                } catch (Throwable e) {
+                  println("compileSdk dilewati untuk " + p.name + ": " + e.message)
+                }
               }
             }
           }
