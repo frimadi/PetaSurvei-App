@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'daftar_ruas.dart';
 import 'gudang.dart';
+import 'halaman_siapkan.dart';
+import 'layanan.dart';
+import 'titik_server.dart';
 import 'halaman_tentang.dart';
 import 'info_app.dart';
 import 'tautan.dart';
@@ -10,7 +13,10 @@ import 'tautan.dart';
 class HalamanPengaturan extends StatefulWidget {
   final Gudang gudang;
   final DaftarRuas daftarRuas;
-  const HalamanPengaturan({super.key, required this.gudang, required this.daftarRuas});
+  final TitikServer titikServer;
+  final Layanan layanan;
+  const HalamanPengaturan(
+      {super.key, required this.gudang, required this.daftarRuas, required this.titikServer, required this.layanan});
 
   @override
   State<HalamanPengaturan> createState() => _HalamanPengaturanState();
@@ -25,6 +31,8 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
   late bool _galeri = g.baca('galeri', '1') == '1';
   late String _ukuran = g.baca('ukuran', 'Sedang');
   late String _hari = g.baca('hari', '7');
+  late String _trkInterval = g.baca('trk_interval', '5');
+  late String _trkAkurasi = g.baca('trk_akurasi', '30');
   String? _hasil;
   bool _menguji = false;
   String? _hasilRuas;
@@ -133,6 +141,56 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
           },
         ),
         if (_hasilRuas != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_hasilRuas!)),
+        const Divider(height: 32),
+        Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            leading: const Icon(Icons.cloud_download_outlined),
+            title: const Text('Siapkan untuk lapangan'),
+            subtitle: const Text('Unduh foto titik survei agar bisa dilihat tanpa sinyal'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => HalamanSiapkan(
+                    titikServer: widget.titikServer, daftarRuas: widget.daftarRuas, cache: widget.layanan.cacheFoto),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('Rekam trase (tracking)', style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          initialValue: _trkInterval,
+          decoration: const InputDecoration(labelText: 'Catat titik setiap bergerak', border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: '2', child: Text('2 meter (rapat)')),
+            DropdownMenuItem(value: '5', child: Text('5 meter')),
+            DropdownMenuItem(value: '10', child: Text('10 meter')),
+            DropdownMenuItem(value: '20', child: Text('20 meter (hemat baterai)')),
+          ],
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() => _trkInterval = v);
+            g.tulis('trk_interval', v);
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: _trkAkurasi,
+          decoration: const InputDecoration(labelText: 'Abaikan titik bila akurasi lebih buruk dari', border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: '15', child: Text('15 meter (ketat)')),
+            DropdownMenuItem(value: '30', child: Text('30 meter')),
+            DropdownMenuItem(value: '50', child: Text('50 meter (longgar)')),
+          ],
+          onChanged: (v) {
+            if (v == null) return;
+            setState(() => _trkAkurasi = v);
+            g.tulis('trk_akurasi', v);
+          },
+        ),
         const Divider(height: 32),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,

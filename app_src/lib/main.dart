@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'cache_foto.dart';
 import 'gudang.dart';
 import 'halaman_antrean.dart';
 import 'halaman_pengaturan.dart';
@@ -10,7 +11,10 @@ import 'tautan.dart';
 import 'titik_server.dart';
 import 'daftar_ruas.dart';
 import 'halaman_survei.dart';
+import 'layanan.dart';
+import 'penyimpanan_lokal.dart';
 import 'pengunggah.dart';
+import 'perekam.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,8 +25,30 @@ Future<void> main() async {
   await daftarRuas.muat();
   final titikServer = TitikServer(gudang);
   await titikServer.muat();
+  // Layanan v0.10. Tiap pemuatan dibungkus agar satu berkas rusak tidak menghalangi aplikasi terbuka.
+  final keterangan = StoreKeterangan();
+  final impor = StoreImpor();
+  final perekam = Perekam(gudang);
+  final cacheFoto = CacheFoto(gudang);
+  try {
+    await keterangan.muat();
+  } catch (_) {}
+  try {
+    await impor.muat();
+  } catch (_) {}
+  try {
+    await perekam.muat();
+  } catch (_) {}
+  try {
+    await cacheFoto.muat();
+  } catch (_) {}
+  final layanan = Layanan(keterangan: keterangan, impor: impor, perekam: perekam, cacheFoto: cacheFoto);
   runApp(SurveiJalanApp(
-      gudang: gudang, pengunggah: Pengunggah(gudang), daftarRuas: daftarRuas, titikServer: titikServer));
+      gudang: gudang,
+      pengunggah: Pengunggah(gudang),
+      daftarRuas: daftarRuas,
+      titikServer: titikServer,
+      layanan: layanan));
 }
 
 class SurveiJalanApp extends StatelessWidget {
@@ -30,15 +56,22 @@ class SurveiJalanApp extends StatelessWidget {
   final Pengunggah pengunggah;
   final DaftarRuas daftarRuas;
   final TitikServer titikServer;
+  final Layanan layanan;
   const SurveiJalanApp(
-      {super.key, required this.gudang, required this.pengunggah, required this.daftarRuas, required this.titikServer});
+      {super.key,
+      required this.gudang,
+      required this.pengunggah,
+      required this.daftarRuas,
+      required this.titikServer,
+      required this.layanan});
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'Survei Jalan',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF2F6F6A)),
-        home: Beranda(gudang: gudang, pengunggah: pengunggah, daftarRuas: daftarRuas, titikServer: titikServer),
+        home: Beranda(
+            gudang: gudang, pengunggah: pengunggah, daftarRuas: daftarRuas, titikServer: titikServer, layanan: layanan),
       );
 }
 
@@ -47,8 +80,14 @@ class Beranda extends StatefulWidget {
   final Pengunggah pengunggah;
   final DaftarRuas daftarRuas;
   final TitikServer titikServer;
+  final Layanan layanan;
   const Beranda(
-      {super.key, required this.gudang, required this.pengunggah, required this.daftarRuas, required this.titikServer});
+      {super.key,
+      required this.gudang,
+      required this.pengunggah,
+      required this.daftarRuas,
+      required this.titikServer,
+      required this.layanan});
 
   @override
   State<Beranda> createState() => _BerandaState();
@@ -143,10 +182,15 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
             gudang: widget.gudang,
             daftarRuas: widget.daftarRuas,
             titikServer: widget.titikServer,
-            fotoMasuk: _fotoMasuk);
+            fotoMasuk: _fotoMasuk,
+            layanan: widget.layanan);
         break;
       default:
-        halaman = HalamanPengaturan(gudang: widget.gudang, daftarRuas: widget.daftarRuas);
+        halaman = HalamanPengaturan(
+            gudang: widget.gudang,
+            daftarRuas: widget.daftarRuas,
+            titikServer: widget.titikServer,
+            layanan: widget.layanan);
         break;
     }
     return Scaffold(

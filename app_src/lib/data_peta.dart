@@ -8,6 +8,7 @@ class TitikPeta {
   final String id;
   final String foto;
   final String fotoId; // ID berkas foto di Drive; kosong bila belum ada
+  final String fotoUrl; // tautan foto langsung (opsional, bila server menyediakan)
   final double lat;
   final double lon;
   final int bearing;
@@ -26,6 +27,7 @@ class TitikPeta {
     required this.id,
     this.foto = '',
     this.fotoId = '',
+    this.fotoUrl = '',
     required this.lat,
     required this.lon,
     this.bearing = 0,
@@ -45,6 +47,7 @@ class TitikPeta {
         'id': id,
         'foto': foto,
         'fotoId': fotoId,
+        'fotoUrl': fotoUrl,
         'lat': lat,
         'lon': lon,
         'bearing': bearing,
@@ -72,6 +75,7 @@ class TitikPeta {
         id: id,
         foto: s('foto'),
         fotoId: s('fotoId'),
+        fotoUrl: s('fotoUrl'),
         lat: lat,
         lon: lon,
         bearing: ((j['bearing'] as num?) ?? 0).toInt(),
@@ -119,6 +123,7 @@ List<TitikPeta> gabung(List<TitikPeta> server, List<TitikPeta> lokal) {
             id: t.id,
             foto: t.foto,
             fotoId: s.fotoId,
+            fotoUrl: s.fotoUrl,
             lat: t.lat,
             lon: t.lon,
             bearing: t.bearing,

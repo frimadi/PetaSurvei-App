@@ -85,6 +85,20 @@ class HalamanTentang extends StatelessWidget {
             'sehingga bisa dipakai tanpa sinyal: cari jalan atau titik, lihat titik terdekat, dan lihat posisi Anda. '
             'Ketuk tombol segarkan di tab Peta saat ada sinyal untuk mengunduh titik terbaru. Peta dasar (OSM/satelit) hanya tampil bila ada sinyal. '
             'Peta online (website) ada di menu titik tiga. Untuk navigasi jalan tanpa sinyal, unduh peta offline Kotawaringin Timur di Google Maps.'),
+        _judul(context, 'Fitur peta (v0.10)'),
+        _langkah(8, 'Tampilan peta',
+            'Titik foto yang berdekatan digabung menjadi lingkaran berangka; ketuk untuk memperbesar. Nama jalan muncul saat peta diperbesar. '
+            'Warna dan tebal garis jalan bebas diatur di menu titik tiga > Tampilan jalan, termasuk tombol nyala/mati nama jalan.'),
+        _langkah(9, 'Ukur dan titik keterangan',
+            'Tombol penggaris mengukur jarak: ketuk peta untuk menambah titik. Tahan lama di peta untuk menambah titik keterangan '
+            '(jembatan, gorong-gorong, kerusakan, dan lainnya) dengan nama dan catatan.'),
+        _langkah(10, 'Rekam trase',
+            'Tombol rekam menyimpan jalur perjalanan dan tetap berjalan saat layar mati (muncul notifikasi). Jangan tutup paksa aplikasi dan jangan matikan GPS. '
+            'Interval titik dan batas akurasi diatur di Pengaturan.'),
+        _langkah(11, 'Impor dan ekspor',
+            'Impor GeoJSON, GPX, atau KML (maks. 5 MB) sebagai lapisan di peta lewat menu Lapisan impor. Ekspor titik survei, keterangan, dan trase ke GPX, KML, GeoJSON, atau CSV (dengan opsi UTM) lewat menu Ekspor data.'),
+        _langkah(12, 'Foto offline',
+            'Di Pengaturan > Siapkan untuk lapangan, unduh foto titik survei per kecamatan atau ruas saat ada sinyal agar bisa dilihat tanpa sinyal.'),
         _judul(context, 'Catatan penting'),
         const Text(
             '• Foto asli juga disalin ke album "Survei Jalan" di galeri HP (bisa dimatikan di Pengaturan). Hapus dari HP di aplikasi tidak menghapus salinan galeri maupun foto di Drive.\n'

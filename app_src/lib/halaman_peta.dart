@@ -9,13 +9,28 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'cache_foto.dart';
 import 'daftar_ruas.dart';
 import 'data_peta.dart';
+import 'gaya_peta.dart';
 import 'gudang.dart';
 import 'halaman_antrean.dart';
+import 'halaman_impor.dart';
+import 'halaman_keterangan.dart';
 import 'halaman_peta_online.dart';
+import 'halaman_siapkan.dart';
+import 'halaman_trase.dart';
+import 'impor.dart';
+import 'keterangan.dart';
+import 'klaster.dart';
+import 'layanan.dart';
+import 'lembar_ekspor.dart';
+import 'lembar_gaya.dart';
+import 'penyimpanan_lokal.dart';
+import 'perekam.dart';
 import 'tautan.dart';
 import 'titik_server.dart';
+import 'trase.dart';
 
 const _warnaKondisi = <String, Color>{
   'Baik': Color(0xFF2E9E5B),
@@ -28,6 +43,8 @@ Color warnaKondisi(String k) => _warnaKondisi[k] ?? const Color(0xFFD9822B);
 
 const _pusatKotim = LatLng(-2.2473, 112.6687);
 const _paketAplikasi = 'id.go.kotim.peta_survei_app';
+const _warnaKeterangan = Color(0xFF8E24AA);
+const _warnaTrase = Color(0xFFE53935);
 
 /// Tab Peta: digambar langsung oleh aplikasi dari data yang tersimpan di HP (trase SK, batas kecamatan,
 /// titik desa, titik survei), sehingga bisa dipakai tanpa sinyal. Peta dasar (OSM/Esri) hanya tampil bila ada sinyal.
@@ -36,12 +53,14 @@ class HalamanPeta extends StatefulWidget {
   final DaftarRuas daftarRuas;
   final TitikServer titikServer;
   final ValueNotifier<String?> fotoMasuk;
+  final Layanan layanan;
   const HalamanPeta({
     super.key,
     required this.gudang,
     required this.daftarRuas,
     required this.titikServer,
     required this.fotoMasuk,
+    required this.layanan,
   });
 
   @override
@@ -51,10 +70,15 @@ class HalamanPeta extends StatefulWidget {
 class _HalamanPetaState extends State<HalamanPeta> {
   final MapController _mc = MapController();
   Gudang get g => widget.gudang;
+  Layanan get ly => widget.layanan;
 
   bool _siap = false; // pemuatan data wilayah selesai (berhasil atau gagal)
   String? _galatWilayah;
   List<Garis> _semuaGaris = [];
+  List<Garis> _garisKab = [];
+  List<Garis> _garisDesa = [];
+  List<List<LatLng>> _ptsKab = []; // titik sudah diubah ke LatLng sekali saja (hemat saat warna diganti)
+  List<List<LatLng>> _ptsDesa = [];
   List<Polyline> _plKab = [];
   List<Polyline> _plDesa = [];
   List<Polygon> _pgKec = [];
@@ -73,7 +97,32 @@ class _HalamanPetaState extends State<HalamanPeta> {
   late bool _desa;
   late bool _kec;
   late bool _tDesa;
+  late bool _lKet;
+  late bool _lTrase;
   late String _dasar; // osm | esri | tanpa
+  late GayaPeta _gaya;
+
+  // Kamera (diperbarui dengan jeda singkat agar peta tetap lancar)
+  double _zoom = 8.5;
+  double _zoomBaru = 8.5;
+  LatLngBounds? _batas;
+  LatLngBounds? _batasBaru;
+  Timer? _tunda;
+  List<LabelGaris> _labelAll = [];
+  List<LabelGaris> _labelTampil = [];
+
+  // Ukur jarak
+  bool _ukur = false;
+  final List<LatLng> _titikUkur = [];
+
+  // Lapisan impor
+  List<Polyline> _plImpor = [];
+  List<Polygon> _pgImpor = [];
+  List<Marker> _mkImpor = [];
+
+  // Trase
+  final Map<String, List<LatLng>> _cacheTrase = {};
+  Timer? _jam;
 
   @override
   void initState() {
@@ -82,16 +131,24 @@ class _HalamanPetaState extends State<HalamanPeta> {
     _desa = g.baca('pl_desa', '1') == '1';
     _kec = g.baca('pl_kec', '1') == '1';
     _tDesa = g.baca('pl_tdesa', '0') == '1';
+    _lKet = g.baca('pl_ket', '1') == '1';
+    _lTrase = g.baca('pl_trase', '1') == '1';
     final d = g.baca('petaDasar', 'osm');
     _dasar = (d == 'osm' || d == 'esri' || d == 'tanpa') ? d : 'osm';
+    _gaya = GayaPeta.dariTeks((k) => g.baca(k));
     _hitungTitik();
+    _susunImpor();
     widget.titikServer.addListener(_titikBerubah);
     g.addListener(_titikBerubah);
     widget.fotoMasuk.addListener(_fotoBaru);
+    ly.keterangan.addListener(_lainBerubah);
+    ly.impor.addListener(_imporBerubah);
+    ly.perekam.addListener(_rekamBerubah);
     _idTertunda = widget.fotoMasuk.value;
     _muatWilayah();
     _mulaiLokasi();
     widget.titikServer.perbaruiOtomatis();
+    _rekamBerubah();
   }
 
   @override
@@ -99,6 +156,11 @@ class _HalamanPetaState extends State<HalamanPeta> {
     widget.titikServer.removeListener(_titikBerubah);
     g.removeListener(_titikBerubah);
     widget.fotoMasuk.removeListener(_fotoBaru);
+    ly.keterangan.removeListener(_lainBerubah);
+    ly.impor.removeListener(_imporBerubah);
+    ly.perekam.removeListener(_rekamBerubah);
+    _tunda?.cancel();
+    _jam?.cancel();
     _langgananPosisi?.cancel();
     _mc.dispose();
     super.dispose();
@@ -115,16 +177,87 @@ class _HalamanPetaState extends State<HalamanPeta> {
     setState(_hitungTitik);
   }
 
+  void _lainBerubah() {
+    if (mounted) setState(() {});
+  }
+
+  void _imporBerubah() {
+    if (!mounted) return;
+    setState(_susunImpor);
+  }
+
+  /// Jam satu detik hanya berjalan saat merekam, untuk memperbarui durasi di layar.
+  void _rekamBerubah() {
+    if (!mounted) return;
+    final merekam = ly.perekam.status == StatusRekam.merekam;
+    if (merekam && _jam == null) {
+      _jam = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!merekam && _jam != null) {
+      _jam?.cancel();
+      _jam = null;
+    }
+    setState(() {});
+  }
+
   List<LatLng> _ke(List<double> f) => [for (var i = 0; i + 1 < f.length; i += 2) LatLng(f[i + 1], f[i])];
 
-  List<Polyline> _bangunGaris(List<Garis> d, Color warna, double lebar) {
-    final out = <Polyline>[];
-    for (final r in d) {
-      for (final b in r.bagian) {
-        out.add(Polyline(points: _ke(b), strokeWidth: lebar, color: warna));
+  List<Polyline> _bangunGaris(List<List<LatLng>> pts, Color warna, double lebar) =>
+      [for (final p in pts) Polyline(points: p, strokeWidth: lebar, color: warna)];
+
+  List<List<LatLng>> _ubahKeLatLng(List<Garis> d) => [
+        for (final r in d)
+          for (final b in r.bagian) _ke(b),
+      ];
+
+  /// Menyusun ulang garis jalan sesuai warna dan tebal pilihan pengguna.
+  void _terapkanGaya() {
+    _plKab = _bangunGaris(_ptsKab, Color(_gaya.warnaKab), _gaya.lebarKab);
+    _plDesa = _bangunGaris(_ptsDesa, Color(_gaya.warnaDesa), _gaya.lebarDesa);
+    _hitungLabel();
+  }
+
+  void _susunImpor() {
+    final pl = <Polyline>[];
+    final pg = <Polygon>[];
+    final mk = <Marker>[];
+    for (final l in ly.impor.daftar) {
+      if (!l.aktif) continue;
+      final w = Color(l.warna);
+      for (final f in l.fitur) {
+        if (f.jenis == 'garis') {
+          for (final b in f.bagian) {
+            pl.add(Polyline(points: _ke(b), strokeWidth: 3, color: w));
+          }
+        } else if (f.jenis == 'poligon') {
+          for (final b in f.bagian) {
+            pg.add(Polygon(points: _ke(b), borderColor: w, borderStrokeWidth: 2.5));
+          }
+        } else if (f.bagian.isNotEmpty && f.bagian.first.length >= 2) {
+          final b = f.bagian.first;
+          mk.add(Marker(
+            point: LatLng(b[1], b[0]),
+            width: 24,
+            height: 24,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _infoFitur(l, f),
+              child: Center(
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(color: w, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
+                ),
+              ),
+            ),
+          ));
+        }
       }
     }
-    return out;
+    _plImpor = pl;
+    _pgImpor = pg;
+    _mkImpor = mk;
   }
 
   Future<void> _muatWilayah() async {
@@ -136,22 +269,29 @@ class _HalamanPetaState extends State<HalamanPeta> {
       ]);
       final w = await compute(uraiWilayah, t);
       if (!mounted) return;
-      final plKab = _bangunGaris(w.kab, const Color(0xFF1F5FBF), 2.0);
-      final plDesa = _bangunGaris(w.desa, const Color(0xFFD9822B), 1.6);
       final pgKec = <Polygon>[
         for (final k in w.kec)
           Polygon(points: _ke(k.cincin), borderColor: const Color(0xFF6B6B6B), borderStrokeWidth: 1.3),
       ];
       setState(() {
+        _garisKab = w.kab;
+        _garisDesa = w.desa;
+        _ptsKab = _ubahKeLatLng(w.kab);
+        _ptsDesa = _ubahKeLatLng(w.desa);
         _semuaGaris = [...w.kab, ...w.desa];
         for (final r in _semuaGaris) {
           _garisById[r.id] = r;
         }
-        _plKab = plKab;
-        _plDesa = plDesa;
+        _labelAll = labelDariGaris(_semuaGaris);
         _pgKec = pgKec;
         _titikDesa = w.titikDesa;
         _siap = true;
+        _terapkanGaya();
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        try {
+          _kameraBerubah(_mc.camera);
+        } catch (_) {}
       });
     } catch (e) {
       if (mounted) {
@@ -180,6 +320,32 @@ class _HalamanPetaState extends State<HalamanPeta> {
         if (mounted) setState(() => _posisi = LatLng(p.latitude, p.longitude));
       }, onError: (_) {});
     } catch (_) {}
+  }
+
+  // ---------- Kamera, cluster, nama jalan ----------
+
+  void _kameraBerubah(MapCamera camera) {
+    _zoomBaru = camera.zoom;
+    _batasBaru = camera.visibleBounds;
+    if (_tunda?.isActive ?? false) return;
+    _tunda = Timer(const Duration(milliseconds: 120), () {
+      if (!mounted) return;
+      setState(() {
+        _zoom = _zoomBaru;
+        _batas = _batasBaru;
+        _zoomDekat = _zoom >= 12.5;
+        _hitungLabel();
+      });
+    });
+  }
+
+  void _hitungLabel() {
+    final b = _batas;
+    if (!_gaya.namaJalan || b == null || _labelAll.isEmpty || _zoom < 12) {
+      _labelTampil = const [];
+      return;
+    }
+    _labelTampil = pilihLabel(_labelAll, _zoom, selatan: b.south, utara: b.north, barat: b.west, timur: b.east);
   }
 
   // ---------- Tautan masuk (surveijalan://foto/ID) ----------
@@ -229,6 +395,16 @@ class _HalamanPetaState extends State<HalamanPeta> {
     } catch (_) {}
   }
 
+  void _lihatBatas(double x1, double y1, double x2, double y2, {double maxZoom = 18}) {
+    try {
+      _mc.fitCamera(CameraFit.bounds(
+        bounds: LatLngBounds(LatLng(y1, x1), LatLng(y2, x2)),
+        padding: const EdgeInsets.all(48),
+        maxZoom: maxZoom,
+      ));
+    } catch (_) {}
+  }
+
   void _pilih(TitikPeta t, {bool geser = true}) {
     setState(() => _dipilih = t.id);
     if (geser) _geser(LatLng(t.lat, t.lon), 16);
@@ -238,15 +414,18 @@ class _HalamanPetaState extends State<HalamanPeta> {
   void _pilihRuas(Garis r) {
     setState(() => _sorot = r.id);
     final b = r.batas();
-    if (b.every((v) => v.isFinite)) {
-      try {
-        _mc.fitCamera(CameraFit.bounds(
-          bounds: LatLngBounds(LatLng(b[1], b[0]), LatLng(b[3], b[2])),
-          padding: const EdgeInsets.all(48),
-          maxZoom: 17,
-        ));
-      } catch (_) {}
-    }
+    if (b.every((v) => v.isFinite)) _lihatBatas(b[0], b[1], b[2], b[3], maxZoom: 17);
+  }
+
+  void _zoomKeKlaster(Klaster k) {
+    try {
+      final pts = [for (final t in k.anggota) LatLng(t.lat, t.lon)];
+      _mc.fitCamera(CameraFit.bounds(
+        bounds: LatLngBounds.fromPoints(pts),
+        padding: const EdgeInsets.all(64),
+        maxZoom: 19,
+      ));
+    } catch (_) {}
   }
 
   Future<void> _segarkan() async {
@@ -284,6 +463,7 @@ class _HalamanPetaState extends State<HalamanPeta> {
       builder: (c) => _DetailTitik(
         t: t,
         berkasLokal: berkas,
+        berkasCache: ly.cacheFoto.berkas(t.id),
         website: dasarWebsite(g.baca('website', alamatWebsiteBawaan)),
         onDetail: tl == null
             ? null
@@ -372,6 +552,7 @@ class _HalamanPetaState extends State<HalamanPeta> {
   Future<void> _lembarLapisan() async {
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       builder: (c) => StatefulBuilder(
         builder: (c, setSheet) {
@@ -382,56 +563,351 @@ class _HalamanPetaState extends State<HalamanPeta> {
           }
 
           return SafeArea(
-            child: ListView(shrinkWrap: true, children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: Text('Lapisan peta', style: TextStyle(fontWeight: FontWeight.w600)),
-              ),
-              SwitchListTile(
-                title: const Text('Trase SK Jalan Kabupaten'),
-                value: _kab,
-                onChanged: (v) => ubah('pl_kab', v, () => _kab = v),
-              ),
-              SwitchListTile(
-                title: const Text('Trase SK Jalan Desa'),
-                value: _desa,
-                onChanged: (v) => ubah('pl_desa', v, () => _desa = v),
-              ),
-              SwitchListTile(
-                title: const Text('Batas kecamatan'),
-                value: _kec,
-                onChanged: (v) => ubah('pl_kec', v, () => _kec = v),
-              ),
-              SwitchListTile(
-                title: const Text('Titik desa'),
-                value: _tDesa,
-                onChanged: (v) => ubah('pl_tdesa', v, () => _tDesa = v),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Peta dasar (butuh sinyal)'),
-                  const SizedBox(height: 6),
-                  SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'osm', label: Text('OSM')),
-                      ButtonSegment(value: 'esri', label: Text('Satelit')),
-                      ButtonSegment(value: 'tanpa', label: Text('Tanpa')),
-                    ],
-                    selected: {_dasar},
-                    onSelectionChanged: (s) {
-                      setState(() => _dasar = s.first);
-                      setSheet(() {});
-                      g.tulis('petaDasar', s.first);
-                    },
-                  ),
-                ]),
-              ),
-            ]),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text('Lapisan peta', style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+                SwitchListTile(
+                  title: const Text('Trase SK Jalan Kabupaten'),
+                  value: _kab,
+                  onChanged: (v) => ubah('pl_kab', v, () => _kab = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Trase SK Jalan Desa'),
+                  value: _desa,
+                  onChanged: (v) => ubah('pl_desa', v, () => _desa = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Batas kecamatan'),
+                  value: _kec,
+                  onChanged: (v) => ubah('pl_kec', v, () => _kec = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Titik desa'),
+                  value: _tDesa,
+                  onChanged: (v) => ubah('pl_tdesa', v, () => _tDesa = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Titik keterangan'),
+                  value: _lKet,
+                  onChanged: (v) => ubah('pl_ket', v, () => _lKet = v),
+                ),
+                SwitchListTile(
+                  title: const Text('Trase rekaman'),
+                  value: _lTrase,
+                  onChanged: (v) => ubah('pl_trase', v, () => _lTrase = v),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.palette_outlined),
+                  title: const Text('Tampilan jalan'),
+                  subtitle: const Text('Warna, tebal garis, nama jalan'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(c);
+                    _bukaGaya();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.upload_file),
+                  title: const Text('Lapisan impor'),
+                  subtitle: Text('${ly.impor.daftar.length} lapisan (GeoJSON, GPX, KML)'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () {
+                    Navigator.pop(c);
+                    _bukaImpor();
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Text('Peta dasar (butuh sinyal)'),
+                    const SizedBox(height: 6),
+                    SegmentedButton<String>(
+                      segments: const [
+                        ButtonSegment(value: 'osm', label: Text('OSM')),
+                        ButtonSegment(value: 'esri', label: Text('Satelit')),
+                        ButtonSegment(value: 'tanpa', label: Text('Tanpa')),
+                      ],
+                      selected: {_dasar},
+                      onSelectionChanged: (s) {
+                        setState(() => _dasar = s.first);
+                        setSheet(() {});
+                        g.tulis('petaDasar', s.first);
+                      },
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
           );
         },
       ),
     );
+  }
+
+  // ---------- Gaya, impor, ekspor, siapkan ----------
+
+  Future<void> _bukaGaya() => lembarGaya(context, gudang: g, gaya: _gaya, berubah: () {
+        if (mounted) setState(_terapkanGaya);
+      });
+
+  void _bukaImpor() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => HalamanImpor(store: ly.impor, onZoom: _zoomKeLapisan),
+      ),
+    );
+  }
+
+  void _zoomKeLapisan(LapisanTersimpan l) {
+    final b = batasFitur(l.fitur);
+    if (b == null) return;
+    if (!l.aktif) {
+      l.aktif = true;
+      ly.impor.perbarui();
+    }
+    _lihatBatas(b[0], b[1], b[2], b[3]);
+  }
+
+  void _infoFitur(LapisanTersimpan l, FiturImpor f) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(f.nama.isEmpty ? '(tanpa nama)' : f.nama, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            Text('Lapisan: ${l.nama} · ${f.jenis}', style: const TextStyle(color: Colors.black54)),
+            const SizedBox(height: 8),
+            if (f.atribut.isEmpty) const Text('Tidak ada atribut.', style: TextStyle(color: Colors.black54)),
+            for (final e in f.atribut.entries.take(40))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  SizedBox(width: 110, child: Text(e.key, style: const TextStyle(color: Colors.black54))),
+                  Expanded(child: Text(e.value)),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _bukaSiapkan() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => HalamanSiapkan(titikServer: widget.titikServer, daftarRuas: widget.daftarRuas, cache: ly.cacheFoto),
+      ),
+    );
+  }
+
+  void _bukaEkspor() {
+    lembarEkspor(
+      context,
+      titik: _titik,
+      keterangan: ly.keterangan.daftar,
+      trase: ly.perekam.selesai,
+    );
+  }
+
+  // ---------- Ukur jarak ----------
+
+  double _panjangUkur() {
+    var m = 0.0;
+    for (var i = 1; i < _titikUkur.length; i++) {
+      m += jarakMeter(_titikUkur[i - 1].latitude, _titikUkur[i - 1].longitude, _titikUkur[i].latitude, _titikUkur[i].longitude);
+    }
+    return m;
+  }
+
+  void _toggleUkur() {
+    setState(() {
+      _ukur = !_ukur;
+      if (!_ukur) _titikUkur.clear();
+    });
+    if (_ukur) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ketuk peta untuk menambah titik ukur.')));
+    }
+  }
+
+  // ---------- Ketuk dan tahan ----------
+
+  void _ketuk(TapPosition tp, LatLng p) {
+    if (_ukur) {
+      setState(() => _titikUkur.add(p));
+      return;
+    }
+    final tol = 22 * meterPerPiksel(p.latitude, _zoom);
+    for (final l in ly.impor.daftar) {
+      if (!l.aktif) continue;
+      final f = fiturTerdekat(l.fitur, p.latitude, p.longitude, tol);
+      if (f != null) {
+        _infoFitur(l, f);
+        return;
+      }
+    }
+  }
+
+  void _tahan(TapPosition tp, LatLng p) {
+    if (_ukur) return;
+    formKeterangan(context, store: ly.keterangan, gudang: g, lat: p.latitude, lon: p.longitude);
+  }
+
+  // ---------- Rekam trase ----------
+
+  Duration _durasiAktif() {
+    final pr = ly.perekam;
+    final t = pr.aktif;
+    if (t == null) return Duration.zero;
+    if (pr.status != StatusRekam.merekam) return t.durasi;
+    final m = DateTime.tryParse(t.mulai);
+    if (m == null) return t.durasi;
+    final ms = DateTime.now().difference(m).inMilliseconds - t.jedaMs;
+    return Duration(milliseconds: ms < 0 ? 0 : ms);
+  }
+
+  Future<void> _tombolRekam() async {
+    final pr = ly.perekam;
+    if (pr.status == StatusRekam.diam && !(pr.adaSisa && pr.aktif != null)) {
+      final k = TextEditingController();
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Mulai merekam trase'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(
+              controller: k,
+              decoration: const InputDecoration(labelText: 'Nama trase (opsional)', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Rekaman tetap berjalan saat layar mati. Notifikasi tetap akan muncul selama merekam. '
+              'Jangan matikan GPS dan jangan tutup paksa aplikasi.',
+              style: TextStyle(fontSize: 12, color: Colors.black54),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Mulai')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      final berhasil = await pr.mulai(k.text);
+      if (!berhasil && mounted && pr.pesan.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pr.pesan)));
+      }
+      return;
+    }
+    await _lembarRekam();
+  }
+
+  Future<void> _lembarRekam() async {
+    final pr = ly.perekam;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => AnimatedBuilder(
+        animation: pr,
+        builder: (context, _) {
+          final t = pr.aktif;
+          final sisa = pr.adaSisa && pr.status == StatusRekam.diam;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(t?.nama ?? 'Rekaman', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Text(sisa
+                    ? 'Rekaman sebelumnya terputus (aplikasi tertutup). ${pr.jumlahTitik} titik tersimpan.'
+                    : '${teksJarak(pr.jarakM)} · ${teksDurasi(_durasiAktif())} · ${pr.jumlahTitik} titik'
+                        '${pr.status == StatusRekam.jeda ? ' · dijeda' : ''}'),
+                if (pr.pesan.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(pr.pesan, style: const TextStyle(color: Colors.deepOrange))),
+                const SizedBox(height: 12),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  if (sisa)
+                    FilledButton.icon(
+                      onPressed: () async {
+                        await pr.lanjutkanSisa();
+                      },
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Lanjutkan'),
+                    ),
+                  if (pr.status == StatusRekam.merekam)
+                    OutlinedButton.icon(onPressed: pr.jeda, icon: const Icon(Icons.pause), label: const Text('Jeda')),
+                  if (pr.status == StatusRekam.jeda)
+                    FilledButton.icon(onPressed: pr.lanjut, icon: const Icon(Icons.play_arrow), label: const Text('Lanjut')),
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      final hasil = await pr.selesaiRekam();
+                      if (c.mounted) Navigator.pop(c);
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        content: Text(hasil == null ? (pr.pesan.isEmpty ? 'Rekaman dihentikan.' : pr.pesan) : 'Trase disimpan: ${hasil.nama}'),
+                      ));
+                    },
+                    icon: const Icon(Icons.stop),
+                    label: const Text('Selesai & simpan'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final ya = await showDialog<bool>(
+                        context: c,
+                        builder: (d) => AlertDialog(
+                          title: const Text('Buang rekaman?'),
+                          content: const Text('Rekaman ini dihapus tanpa disimpan.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Batal')),
+                            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Buang')),
+                          ],
+                        ),
+                      );
+                      if (ya == true) {
+                        await pr.batalkan();
+                        if (c.mounted) Navigator.pop(c);
+                      }
+                    },
+                    icon: const Icon(Icons.delete_outline),
+                    label: const Text('Buang'),
+                  ),
+                ]),
+              ]),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  List<LatLng> _ptsTrase(Trase t) {
+    final c = _cacheTrase[t.id];
+    if (c != null && c.length == t.titik.length) return c;
+    final p = [for (final x in t.titik) LatLng(x.lat, x.lon)];
+    _cacheTrase[t.id] = p;
+    return p;
+  }
+
+  void _lihatTrase(Trase t) {
+    if (t.titik.isEmpty) return;
+    if (!_lTrase) {
+      setState(() => _lTrase = true);
+      g.tulis('pl_trase', '1');
+    }
+    var x1 = double.infinity, y1 = double.infinity, x2 = -double.infinity, y2 = -double.infinity;
+    for (final p in t.titik) {
+      x1 = math.min(x1, p.lon);
+      x2 = math.max(x2, p.lon);
+      y1 = math.min(y1, p.lat);
+      y2 = math.max(y2, p.lat);
+    }
+    _lihatBatas(x1, y1, x2, y2);
   }
 
   // ---------- Tampilan ----------
@@ -476,12 +952,16 @@ class _HalamanPetaState extends State<HalamanPeta> {
   List<Marker> _penandaTitik() {
     final out = <Marker>[];
     TitikPeta? terpilih;
+    final biasa = <TitikPeta>[];
     for (final t in _titik) {
       if (t.id == _dipilih) {
         terpilih = t;
-        continue;
+      } else {
+        biasa.add(t);
       }
-      out.add(_penanda(t, false));
+    }
+    for (final k in klasterkan(biasa, _zoom)) {
+      out.add(k.tunggal ? _penanda(k.anggota.first, false) : _penandaKlaster(k));
     }
     if (terpilih != null) out.add(_penanda(terpilih, true));
     return out;
@@ -497,6 +977,85 @@ class _HalamanPetaState extends State<HalamanPeta> {
           child: _ikonTitik(t, pilih),
         ),
       );
+
+  Marker _penandaKlaster(Klaster k) {
+    final n = k.anggota.length;
+    final ukuran = n >= 100 ? 48.0 : (n >= 10 ? 42.0 : 36.0);
+    final warna = n >= 100 ? const Color(0xFFD9822B) : (n >= 10 ? const Color(0xFF3B7DDD) : const Color(0xFF2F6F6A));
+    return Marker(
+      point: LatLng(k.lat, k.lon),
+      width: ukuran,
+      height: ukuran,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _zoomKeKlaster(k),
+        child: Container(
+          decoration: BoxDecoration(
+            color: warna,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 3),
+            boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 4)],
+          ),
+          alignment: Alignment.center,
+          child: Text('$n', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
+        ),
+      ),
+    );
+  }
+
+  List<Marker> _penandaLabel() => [
+        for (final l in _labelTampil)
+          Marker(
+            point: LatLng(l.lat, l.lon),
+            width: 130,
+            height: 16,
+            child: IgnorePointer(
+              child: Center(
+                child: Text(
+                  l.nama,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF1B1B1B),
+                    shadows: [
+                      Shadow(color: Colors.white, blurRadius: 3),
+                      Shadow(color: Colors.white, blurRadius: 3),
+                      Shadow(color: Colors.white, blurRadius: 3),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ];
+
+  List<Marker> _penandaKeterangan() => [
+        for (final k in ly.keterangan.daftar)
+          Marker(
+            point: LatLng(k.lat, k.lon),
+            width: 30,
+            height: 30,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => lembarKeterangan(context, k: k, store: ly.keterangan, gudang: g),
+              child: Center(
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: _warnaKeterangan,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                    boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 3)],
+                  ),
+                  child: const Icon(Icons.flag, size: 13, color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+      ];
 
   List<Marker> _penandaDesa() {
     final out = <Marker>[];
@@ -538,12 +1097,18 @@ class _HalamanPetaState extends State<HalamanPeta> {
     return out;
   }
 
-  void _zoomBerubah(double zoom) {
-    final dekat = zoom >= 12.5;
-    if (dekat == _zoomDekat) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _zoomDekat != dekat) setState(() => _zoomDekat = dekat);
-    });
+  List<Polyline> _plTrase() {
+    final out = <Polyline>[];
+    if (_lTrase) {
+      for (final t in ly.perekam.selesai) {
+        if (t.titik.length >= 2) out.add(Polyline(points: _ptsTrase(t), strokeWidth: 4, color: _warnaTrase));
+      }
+    }
+    final a = ly.perekam.aktif;
+    if (a != null && a.titik.length >= 2) {
+      out.add(Polyline(points: _ptsTrase(a), strokeWidth: 5, color: const Color(0xFFFF1744)));
+    }
+    return out;
   }
 
   Widget? _atribusi() {
@@ -562,14 +1127,84 @@ class _HalamanPetaState extends State<HalamanPeta> {
     );
   }
 
+  Widget _panelBawah() {
+    final pr = ly.perekam;
+    final anak = <Widget>[];
+    if (pr.status != StatusRekam.diam) {
+      anak.add(Material(
+        elevation: 2,
+        borderRadius: BorderRadius.circular(8),
+        color: const Color(0xF2FFFFFF),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: _lembarRekam,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(pr.status == StatusRekam.merekam ? Icons.fiber_manual_record : Icons.pause_circle_filled,
+                  size: 16, color: pr.status == StatusRekam.merekam ? Colors.red : Colors.orange),
+              const SizedBox(width: 6),
+              Text('${pr.status == StatusRekam.merekam ? 'Merekam' : 'Dijeda'} · ${teksJarak(pr.jarakM)} · ${teksDurasi(_durasiAktif())}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        ),
+      ));
+    }
+    if (_ukur) {
+      if (anak.isNotEmpty) anak.add(const SizedBox(height: 6));
+      anak.add(Material(
+        elevation: 2,
+        borderRadius: BorderRadius.circular(8),
+        color: const Color(0xF2FFFFFF),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.straighten, size: 18),
+            const SizedBox(width: 6),
+            Text(_titikUkur.length < 2 ? 'Ketuk peta untuk mengukur' : 'Jarak: ${teksJarak(_panjangUkur())} (${_titikUkur.length} titik)',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            IconButton(
+              tooltip: 'Batalkan titik terakhir',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.undo, size: 18),
+              onPressed: _titikUkur.isEmpty ? null : () => setState(_titikUkur.removeLast),
+            ),
+            IconButton(
+              tooltip: 'Hapus semua titik',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+              onPressed: _titikUkur.isEmpty ? null : () => setState(_titikUkur.clear),
+            ),
+            IconButton(
+              tooltip: 'Selesai mengukur',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: _toggleUkur,
+            ),
+          ]),
+        ),
+      ));
+    }
+    return Positioned(
+      left: 8,
+      right: 72,
+      bottom: 28,
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: anak),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ts = widget.titikServer;
     final sorot = _sorot == null ? null : _garisById[_sorot];
     final atribusi = _atribusi();
+    final pr = ly.perekam;
+    final merekam = pr.status != StatusRekam.diam || (pr.adaSisa && pr.aktif != null);
     final info = ts.diperbarui.length >= 10
         ? 'Data titik: ${formatWaktu(ts.diperbarui)}'
         : 'Data titik belum diunduh (ketuk tombol segarkan saat ada sinyal)';
+    final plTrase = _plTrase();
 
     return Scaffold(
       appBar: AppBar(
@@ -588,9 +1223,49 @@ class _HalamanPetaState extends State<HalamanPeta> {
           IconButton(tooltip: 'Lapisan', icon: const Icon(Icons.layers_outlined), onPressed: _lembarLapisan),
           PopupMenuButton<String>(
             onSelected: (v) {
-              if (v == 'online') _bukaOnline();
+              switch (v) {
+                case 'online':
+                  _bukaOnline();
+                  break;
+                case 'gaya':
+                  _bukaGaya();
+                  break;
+                case 'ket':
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => HalamanDaftarKeterangan(
+                        store: ly.keterangan,
+                        gudang: g,
+                        onLihat: (k) => _geser(LatLng(k.lat, k.lon), 17),
+                      ),
+                    ),
+                  );
+                  break;
+                case 'trase':
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => HalamanTrase(perekam: ly.perekam, onLihat: _lihatTrase)),
+                  );
+                  break;
+                case 'impor':
+                  _bukaImpor();
+                  break;
+                case 'ekspor':
+                  _bukaEkspor();
+                  break;
+                case 'siapkan':
+                  _bukaSiapkan();
+                  break;
+              }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'gaya', child: Text('Tampilan jalan (warna, nama)')),
+              PopupMenuItem(value: 'ket', child: Text('Titik keterangan')),
+              PopupMenuItem(value: 'trase', child: Text('Trase rekaman')),
+              PopupMenuItem(value: 'impor', child: Text('Lapisan impor')),
+              PopupMenuItem(value: 'ekspor', child: Text('Ekspor data')),
+              PopupMenuItem(value: 'siapkan', child: Text('Siapkan foto offline')),
               PopupMenuItem(value: 'online', child: Text('Peta online (website)')),
             ],
           ),
@@ -606,7 +1281,9 @@ class _HalamanPetaState extends State<HalamanPeta> {
             maxZoom: 19,
             backgroundColor: const Color(0xFFEFEFEA),
             interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
-            onPositionChanged: (camera, gerakan) => _zoomBerubah(camera.zoom),
+            onPositionChanged: (camera, gerakan) => _kameraBerubah(camera),
+            onTap: _ketuk,
+            onLongPress: _tahan,
           ),
           children: [
             if (_dasar == 'osm')
@@ -624,14 +1301,38 @@ class _HalamanPetaState extends State<HalamanPeta> {
                 maxNativeZoom: 17,
               ),
             if (_kec && _pgKec.isNotEmpty) PolygonLayer(polygons: _pgKec),
+            if (_pgImpor.isNotEmpty) PolygonLayer(polygons: _pgImpor),
             if (_desa && _plDesa.isNotEmpty) PolylineLayer(polylines: _plDesa),
             if (_kab && _plKab.isNotEmpty) PolylineLayer(polylines: _plKab),
+            if (_plImpor.isNotEmpty) PolylineLayer(polylines: _plImpor),
+            if (plTrase.isNotEmpty) PolylineLayer(polylines: plTrase),
             if (sorot != null)
               PolylineLayer(polylines: [
                 for (final b in sorot.bagian) Polyline(points: _ke(b), strokeWidth: 6, color: const Color(0xFFE5197A)),
               ]),
+            if (_titikUkur.length >= 2)
+              PolylineLayer(polylines: [Polyline(points: List<LatLng>.of(_titikUkur), strokeWidth: 3.5, color: const Color(0xFFFF6F00))]),
+            if (_gaya.namaJalan && _labelTampil.isNotEmpty) MarkerLayer(markers: _penandaLabel()),
             if (_tDesa && _titikDesa.isNotEmpty) MarkerLayer(markers: _penandaDesa()),
+            if (_mkImpor.isNotEmpty) MarkerLayer(markers: _mkImpor),
+            if (_lKet && ly.keterangan.daftar.isNotEmpty) MarkerLayer(markers: _penandaKeterangan()),
             MarkerLayer(markers: _penandaTitik()),
+            if (_titikUkur.isNotEmpty)
+              MarkerLayer(markers: [
+                for (final p in _titikUkur)
+                  Marker(
+                    point: p,
+                    width: 14,
+                    height: 14,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF6F00),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                    ),
+                  ),
+              ]),
             if (_posisi != null)
               MarkerLayer(markers: [
                 Marker(
@@ -685,10 +1386,29 @@ class _HalamanPetaState extends State<HalamanPeta> {
             ),
           ),
         if (atribusi != null) atribusi,
+        _panelBawah(),
         Positioned(
           right: 12,
           bottom: 16,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            FloatingActionButton.small(
+              heroTag: null,
+              tooltip: merekam ? 'Kontrol rekaman' : 'Rekam trase',
+              backgroundColor: merekam ? Colors.red : null,
+              foregroundColor: merekam ? Colors.white : null,
+              onPressed: _tombolRekam,
+              child: Icon(merekam ? Icons.fiber_manual_record : Icons.timeline),
+            ),
+            const SizedBox(height: 8),
+            FloatingActionButton.small(
+              heroTag: null,
+              tooltip: _ukur ? 'Selesai mengukur' : 'Ukur jarak',
+              backgroundColor: _ukur ? const Color(0xFFFF6F00) : null,
+              foregroundColor: _ukur ? Colors.white : null,
+              onPressed: _toggleUkur,
+              child: const Icon(Icons.straighten),
+            ),
+            const SizedBox(height: 8),
             FloatingActionButton.small(
               heroTag: null,
               tooltip: 'Titik terdekat',
@@ -713,9 +1433,11 @@ class _HalamanPetaState extends State<HalamanPeta> {
 class _DetailTitik extends StatelessWidget {
   final TitikPeta t;
   final File? berkasLokal;
+  final File? berkasCache; // foto yang sudah diunduh untuk dipakai tanpa sinyal
   final String website;
   final VoidCallback? onDetail;
-  const _DetailTitik({required this.t, required this.berkasLokal, required this.website, required this.onDetail});
+  const _DetailTitik(
+      {required this.t, required this.berkasLokal, required this.berkasCache, required this.website, required this.onDetail});
 
   Future<void> _luar(String u) async {
     try {
@@ -731,13 +1453,17 @@ class _DetailTitik extends StatelessWidget {
         );
     Widget isi;
     final f = berkasLokal;
+    final fc = berkasCache;
+    final url = tautanFotoTitik(t);
     if (f != null && f.existsSync()) {
       isi = Image.file(f, fit: BoxFit.cover);
-    } else if (t.fotoId.isNotEmpty) {
+    } else if (fc != null && fc.existsSync()) {
+      isi = Image.file(fc, fit: BoxFit.cover);
+    } else if (url != null) {
       isi = Image.network(
-        'https://drive.google.com/thumbnail?id=${t.fotoId}&sz=w800',
+        url,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => kosong('Foto butuh internet'),
+        errorBuilder: (_, __, ___) => kosong('Foto belum diunduh (butuh internet)'),
         loadingBuilder: (c, child, p) => p == null ? child : kosong('Memuat foto…'),
       );
     } else {

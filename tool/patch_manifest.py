@@ -8,6 +8,9 @@ izin = '''    <uses-permission android:name="android.permission.INTERNET"/>
 '''
 if 'android.permission.CAMERA' not in s:
     s = s.replace('<application', izin + '    <application', 1)
+if 'FOREGROUND_SERVICE_LOCATION' not in s:   # v0.10: perekaman trase saat layar mati (layanan latar depan jenis lokasi)
+    izin2 = '''    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>\n    <uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_LOCATION\"/>\n    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>\n    <uses-permission android:name=\"android.permission.WAKE_LOCK\"/>\n'''
+    s = s.replace('<application', izin2 + '    <application', 1)
 if 'WRITE_EXTERNAL_STORAGE' not in s:   # penyimpanan galeri sampai Android 10 (paket gal)
     # Plugin kamera sudah mendeklarasikan izin ini dengan maxSdkVersion=28; kita timpa ke 29.
     if 'xmlns:tools=' not in s:
