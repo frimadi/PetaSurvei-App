@@ -22,5 +22,15 @@
   "halaman_tentang.dart": "Halaman Tentang",
   "data_peta.dart": "Data peta dasar",
   "titik_server.dart": "Data peta dasar",
-  "gudang.dart": "Inti aplikasi"
+  "gudang.dart": "Inti aplikasi",
+  "filter_titik.dart": "Filter foto di peta",
+  "penempat_wilayah.dart": "Filter foto di peta",
+  "lembar_filter.dart": "Filter foto di peta",
+  "atribut.dart": "Atribut SK dan pilihan kolom",
+  "lembar_atribut.dart": "Atribut SK dan pilihan kolom",
+  "ketuk_garis.dart": "Ketuk trase SK",
+  "lembar_ruas.dart": "Ketuk trase SK",
+  "label_lapisan.dart": "Label per lapisan impor",
+  "overlay_jarak.dart": "Overlay jarak di kamera survei",
+  "halaman_survei.dart": "Kamera survei"
 }

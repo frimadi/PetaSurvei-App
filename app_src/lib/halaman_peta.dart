@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'atribut.dart';
 import 'cache_foto.dart';
 import 'daftar_ruas.dart';
 import 'data_peta.dart';
@@ -20,12 +21,19 @@ import 'halaman_keterangan.dart';
 import 'halaman_peta_online.dart';
 import 'halaman_siapkan.dart';
 import 'halaman_trase.dart';
+import 'filter_titik.dart';
 import 'impor.dart';
+import 'ketuk_garis.dart';
 import 'keterangan.dart';
+import 'label_lapisan.dart';
 import 'klaster.dart';
 import 'layanan.dart';
+import 'lembar_atribut.dart';
 import 'lembar_ekspor.dart';
+import 'lembar_filter.dart';
 import 'lembar_gaya.dart';
+import 'lembar_ruas.dart';
+import 'penempat_wilayah.dart';
 import 'penyimpanan_lokal.dart';
 import 'perekam.dart';
 import 'tautan.dart';
@@ -86,6 +94,16 @@ class _HalamanPetaState extends State<HalamanPeta> {
   final Map<String, Garis> _garisById = {};
 
   List<TitikPeta> _titik = [];
+  List<TitikPeta> _titikTampil = []; // titik yang lolos filter
+  Map<String, TempatTitik> _tempat = {};
+  PenempatWilayah? _penempat;
+  AtributSk? _atrKab;
+  AtributSk? _atrDesa;
+  List<LabelGaris> _labelImporAll = [];
+  final Map<String, String> _sigLabelImpor = {};
+  final Map<String, List<LabelGaris>> _cacheLabelImpor = {};
+  FilterTitik get _filter => ly.filterPeta.nilai;
+  set _filter(FilterTitik v) => ly.filterPeta.nilai = v;
   String? _dipilih; // ID titik yang sedang dipilih
   String? _sorot; // ID ruas yang disorot
   LatLng? _posisi;
@@ -170,6 +188,14 @@ class _HalamanPetaState extends State<HalamanPeta> {
 
   void _hitungTitik() {
     _titik = gabung(widget.titikServer.daftar, [for (final t in g.daftar) titikPetaDariLokal(t)]);
+    _saringTitik();
+  }
+
+  /// Menerapkan filter ke semua titik. Kecamatan dan desa dihitung sekali per titik (di-cache).
+  void _saringTitik() {
+    final p = _penempat;
+    if (p != null) _tempat = p.petaUntuk(_titik);
+    _titikTampil = terapkanFilter(_titik, _filter, _tempat);
   }
 
   void _titikBerubah() {
@@ -222,31 +248,42 @@ class _HalamanPetaState extends State<HalamanPeta> {
     final pl = <Polyline>[];
     final pg = <Polygon>[];
     final mk = <Marker>[];
+    final lb = <LabelGaris>[];
     for (final l in ly.impor.daftar) {
       if (!l.aktif) continue;
       final w = Color(l.warna);
+      final uk = 10 + 2 * l.tebal; // ukuran ikon titik
+      if (l.labelAktif && l.termuat) {
+        final kunci = kunciLabelSah(l.kolomLabel, l.fitur);
+        final sig = '$kunci|${l.fitur.length}|${l.warna}';
+        if (_sigLabelImpor[l.id] != sig) {
+          _sigLabelImpor[l.id] = sig;
+          _cacheLabelImpor[l.id] = labelLapisan(l.fitur, kunci, warna: l.warna);
+        }
+        lb.addAll(_cacheLabelImpor[l.id] ?? const []);
+      }
       for (final f in l.fitur) {
         if (f.jenis == 'garis') {
           for (final b in f.bagian) {
-            pl.add(Polyline(points: _ke(b), strokeWidth: 3, color: w));
+            pl.add(Polyline(points: _ke(b), strokeWidth: l.tebal, color: w));
           }
         } else if (f.jenis == 'poligon') {
           for (final b in f.bagian) {
-            pg.add(Polygon(points: _ke(b), borderColor: w, borderStrokeWidth: 2.5));
+            pg.add(Polygon(points: _ke(b), borderColor: w, borderStrokeWidth: l.tebal));
           }
         } else if (f.bagian.isNotEmpty && f.bagian.first.length >= 2) {
           final b = f.bagian.first;
           mk.add(Marker(
             point: LatLng(b[1], b[0]),
-            width: 24,
-            height: 24,
+            width: uk + 8,
+            height: uk + 8,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _infoFitur(l, f),
               child: Center(
                 child: Container(
-                  width: 16,
-                  height: 16,
+                  width: uk,
+                  height: uk,
                   decoration: BoxDecoration(color: w, shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 2)),
                 ),
               ),
@@ -258,6 +295,8 @@ class _HalamanPetaState extends State<HalamanPeta> {
     _plImpor = pl;
     _pgImpor = pg;
     _mkImpor = mk;
+    _labelImporAll = lb;
+    _hitungLabel();
   }
 
   Future<void> _muatWilayah() async {
@@ -285,6 +324,8 @@ class _HalamanPetaState extends State<HalamanPeta> {
         _labelAll = labelDariGaris(_semuaGaris);
         _pgKec = pgKec;
         _titikDesa = w.titikDesa;
+        _penempat = PenempatWilayah(w.kec, w.titikDesa);
+        _saringTitik();
         _siap = true;
         _terapkanGaya();
       });
@@ -341,11 +382,20 @@ class _HalamanPetaState extends State<HalamanPeta> {
 
   void _hitungLabel() {
     final b = _batas;
-    if (!_gaya.namaJalan || b == null || _labelAll.isEmpty || _zoom < 12) {
+    if (b == null) {
       _labelTampil = const [];
       return;
     }
-    _labelTampil = pilihLabel(_labelAll, _zoom, selatan: b.south, utara: b.north, barat: b.west, timur: b.east);
+    // Nama jalan SK (zoom 12+) dan label lapisan impor (zoom 13+) bersaing di satu kisi agar tidak bertumpuk.
+    final semua = <LabelGaris>[
+      if (_gaya.namaJalan && _zoom >= 12) ..._labelAll,
+      if (_zoom >= 13) ..._labelImporAll,
+    ];
+    if (semua.isEmpty) {
+      _labelTampil = const [];
+      return;
+    }
+    _labelTampil = pilihLabel(semua, _zoom, selatan: b.south, utara: b.north, barat: b.west, timur: b.east);
   }
 
   // ---------- Tautan masuk (surveijalan://foto/ID) ----------
@@ -406,7 +456,16 @@ class _HalamanPetaState extends State<HalamanPeta> {
   }
 
   void _pilih(TitikPeta t, {bool geser = true}) {
-    setState(() => _dipilih = t.id);
+    // Titik di luar filter (mis. dari tautan atau pencarian) tetap dibuka: filter dilonggarkan.
+    final longgar = !_filter.lolos(t, _tempat[t.id]);
+    if (longgar) {
+      _filter = const FilterTitik();
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Titik ini di luar filter, jadi filter dilonggarkan.')));
+    }
+    setState(() {
+      _dipilih = t.id;
+      if (longgar) _saringTitik();
+    });
     if (geser) _geser(LatLng(t.lat, t.lon), 16);
     _lembarDetail(t);
   }
@@ -517,11 +576,13 @@ class _HalamanPetaState extends State<HalamanPeta> {
           content: Text('Posisi belum terbaca. Pastikan GPS menyala dan izin lokasi diberikan.')));
       return;
     }
-    final hasil = terdekat(_titik, p.latitude, p.longitude, 10);
+    final hasil = terdekat(_titikTampil, p.latitude, p.longitude, 10);
     if (hasil.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada titik survei di data HP.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_titik.isEmpty ? 'Belum ada titik survei di data HP.' : 'Tidak ada titik pada filter ini. Ubah filter dulu.')));
       return;
     }
+    final tersembunyi = _titik.length - _titikTampil.length;
     await showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -531,6 +592,11 @@ class _HalamanPetaState extends State<HalamanPeta> {
             padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text('Titik terdekat dari posisi Anda', style: TextStyle(fontWeight: FontWeight.w600)),
           ),
+          if (tersembunyi > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Filter menyembunyikan $tersembunyi titik.', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+            ),
           for (final e in hasil)
             ListTile(
               leading: Icon(Icons.navigation, color: warnaKondisi(e.key.kondisi)),
@@ -685,7 +751,9 @@ class _HalamanPetaState extends State<HalamanPeta> {
             Text('Lapisan: ${l.nama} · ${f.jenis}', style: const TextStyle(color: Colors.black54)),
             const SizedBox(height: 8),
             if (f.atribut.isEmpty) const Text('Tidak ada atribut.', style: TextStyle(color: Colors.black54)),
-            for (final e in f.atribut.entries.take(40))
+            if (f.atribut.isNotEmpty && saringAtribut(f.atribut, l.atributTampil, sembunyiKosong: l.sembunyiKosong).isEmpty)
+              const Text('Semua kolom disembunyikan.', style: TextStyle(color: Colors.black54)),
+            for (final e in saringAtribut(f.atribut, l.atributTampil, sembunyiKosong: l.sembunyiKosong).take(60))
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -693,10 +761,39 @@ class _HalamanPetaState extends State<HalamanPeta> {
                   Expanded(child: Text(e.value)),
                 ]),
               ),
+            if (f.atribut.isNotEmpty)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(c);
+                    await _aturAtributLapisan(l);
+                    if (mounted) _infoFitur(l, f);
+                  },
+                  icon: const Icon(Icons.checklist),
+                  label: const Text('Atur kolom'),
+                ),
+              ),
           ]),
         ),
       ),
     );
+  }
+
+  Future<void> _aturAtributLapisan(LapisanTersimpan l) async {
+    final profil = profilKolom([for (final f in l.fitur) f.atribut]);
+    final h = await lembarAtribut(
+      context,
+      judul: 'Atribut di rincian: ${l.nama}',
+      kolom: profil,
+      terpilih: l.atributTampil ?? {for (final k in profil) k.nama},
+      sembunyiKosong: l.sembunyiKosong,
+      ketSetelUlang: 'Tampilkan semua',
+    );
+    if (h == null) return;
+    l.atributTampil = h.tampil;
+    l.sembunyiKosong = h.sembunyiKosong;
+    await ly.impor.perbarui();
   }
 
   void _bukaSiapkan() {
@@ -711,7 +808,9 @@ class _HalamanPetaState extends State<HalamanPeta> {
   void _bukaEkspor() {
     lembarEkspor(
       context,
-      titik: _titik,
+      titik: _titikTampil,
+      titikSemua: _titik,
+      ketFilter: _filter.ringkas(),
       keterangan: ly.keterangan.daftar,
       trase: ly.perekam.selesai,
     );
@@ -753,6 +852,147 @@ class _HalamanPetaState extends State<HalamanPeta> {
         return;
       }
     }
+    // Trase SK Jalan (hanya lapisan yang sedang tampil).
+    final tolSk = 18 * meterPerPiksel(p.latitude, _zoom);
+    final hit = <MapEntry<Garis, double>>[
+      if (_kab) ...garisDekat(_garisKab, p.latitude, p.longitude, tolSk),
+      if (_desa) ...garisDekat(_garisDesa, p.latitude, p.longitude, tolSk),
+    ]..sort((a, b) => a.value.compareTo(b.value));
+    if (hit.isEmpty) return;
+    final atas = hit.length > 5 ? hit.sublist(0, 5) : hit;
+    if (atas.length == 1 || atas[1].value - atas[0].value > tolSk * 0.45) {
+      _bukaRuas(atas.first.key);
+    } else {
+      _lembarPilihRuas(atas);
+    }
+  }
+
+  Future<AtributSk?> _muatAtribut(String jenis) async {
+    final ada = jenis == 'D' ? _atrDesa : _atrKab;
+    if (ada != null) return ada;
+    try {
+      final t = await rootBundle.loadString(jenis == 'D' ? 'assets/data/atr_desa.json' : 'assets/data/atr_kab.json');
+      final a = await compute(uraiAtributSk, t);
+      if (jenis == 'D') {
+        _atrDesa = a;
+      } else {
+        _atrKab = a;
+      }
+      return a;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Set<String> _tampilSk(String jenis) => tampilDariTeks(g.baca('atr_tampil_$jenis')) ?? atributBawaan(jenis);
+
+  Future<void> _bukaRuas(Garis r) async {
+    setState(() => _sorot = r.id);
+    final a = await _muatAtribut(r.jenis);
+    if (!mounted) return;
+    final foto = [
+      for (final t in _titik)
+        if (t.idRuas == r.id) t,
+    ];
+    await lembarRuas(
+      context,
+      ruas: r,
+      atribut: a,
+      tampil: _tampilSk(r.jenis),
+      jumlahFoto: foto.length,
+      onZoom: () => _pilihRuas(r),
+      onFoto: () => _daftarFotoRuas(r, foto),
+      onAtur: () => _aturAtributSk(r),
+    );
+  }
+
+  Future<void> _aturAtributSk(Garis r) async {
+    final a = await _muatAtribut(r.jenis);
+    if (a == null || !mounted) return;
+    final h = await lembarAtribut(
+      context,
+      judul: 'Kolom rincian ruas SK ${r.jenis == 'D' ? 'Desa' : 'Kabupaten'}',
+      kolom: a.profil(),
+      terpilih: _tampilSk(r.jenis),
+      sembunyiKosong: true,
+      bisaSembunyiKosong: false,
+    );
+    if (h != null) await g.tulis('atr_tampil_${r.jenis}', tampilKeTeks(h.tampil));
+    if (mounted) _bukaRuas(r);
+  }
+
+  Future<void> _lembarPilihRuas(List<MapEntry<Garis, double>> hit) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Beberapa ruas di dekat ketukan', style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          for (final e in hit)
+            ListTile(
+              leading: Icon(Icons.timeline, color: Color(e.key.jenis == 'D' ? _gaya.warnaDesa : _gaya.warnaKab)),
+              title: Text(e.key.nama.isEmpty ? '(tanpa nama)' : e.key.nama),
+              subtitle: Text(['SK ${e.key.jenis == 'D' ? 'Desa' : 'Kabupaten'}', if (e.key.kec.isNotEmpty) e.key.kec].join(' · ')),
+              trailing: Text(teksJarak(e.value)),
+              onTap: () {
+                Navigator.pop(c);
+                _bukaRuas(e.key);
+              },
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _daftarFotoRuas(Garis r, List<TitikPeta> foto) async {
+    final urut = [...foto]..sort((a, b) => b.waktu.compareTo(a.waktu));
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(c).size.height * 0.7),
+          child: ListView(shrinkWrap: true, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('Foto di ${r.nama.isEmpty ? r.id : r.nama} (${urut.length})', style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+            for (final t in urut.take(100))
+              ListTile(
+                leading: Icon(Icons.place, color: warnaKondisi(t.kondisi)),
+                title: Text(t.sta.isEmpty ? '(STA tidak diisi)' : 'STA ${t.sta}'),
+                subtitle: Text([t.kondisi, if (t.waktu.length >= 10) t.waktu.substring(0, 10)].where((s) => s.isNotEmpty).join(' | ')),
+                onTap: () {
+                  Navigator.pop(c);
+                  _pilih(t);
+                },
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  void _bukaFilter() {
+    lembarFilter(
+      context,
+      semua: _titik,
+      tempat: _tempat,
+      awal: _filter,
+      sekarang: DateTime.now(),
+      warnaKondisi: warnaKondisi,
+      berubah: (f) {
+        if (!mounted) return;
+        setState(() {
+          _filter = f;
+          _saringTitik();
+        });
+      },
+    );
   }
 
   void _tahan(TapPosition tp, LatLng p) {
@@ -953,7 +1193,7 @@ class _HalamanPetaState extends State<HalamanPeta> {
     final out = <Marker>[];
     TitikPeta? terpilih;
     final biasa = <TitikPeta>[];
-    for (final t in _titik) {
+    for (final t in _titikTampil) {
       if (t.id == _dipilih) {
         terpilih = t;
       } else {
@@ -1006,7 +1246,7 @@ class _HalamanPetaState extends State<HalamanPeta> {
   List<Marker> _penandaLabel() => [
         for (final l in _labelTampil)
           Marker(
-            point: LatLng(l.lat, l.lon),
+            point: LatLng(l.titik ? l.lat - 12 * meterPerPiksel(l.lat, _zoom) / 111320 : l.lat, l.lon),
             width: 130,
             height: 16,
             child: IgnorePointer(
@@ -1015,11 +1255,11 @@ class _HalamanPetaState extends State<HalamanPeta> {
                   l.nama,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
-                    color: Color(0xFF1B1B1B),
-                    shadows: [
+                    color: l.warna == null ? const Color(0xFF1B1B1B) : Color(l.warna!),
+                    shadows: const [
                       Shadow(color: Colors.white, blurRadius: 3),
                       Shadow(color: Colors.white, blurRadius: 3),
                       Shadow(color: Colors.white, blurRadius: 3),
@@ -1312,7 +1552,7 @@ class _HalamanPetaState extends State<HalamanPeta> {
               ]),
             if (_titikUkur.length >= 2)
               PolylineLayer(polylines: [Polyline(points: List<LatLng>.of(_titikUkur), strokeWidth: 3.5, color: const Color(0xFFFF6F00))]),
-            if (_gaya.namaJalan && _labelTampil.isNotEmpty) MarkerLayer(markers: _penandaLabel()),
+            if (_labelTampil.isNotEmpty) MarkerLayer(markers: _penandaLabel()),
             if (_tDesa && _titikDesa.isNotEmpty) MarkerLayer(markers: _penandaDesa()),
             if (_mkImpor.isNotEmpty) MarkerLayer(markers: _mkImpor),
             if (_lKet && ly.keterangan.daftar.isNotEmpty) MarkerLayer(markers: _penandaKeterangan()),
@@ -1361,11 +1601,40 @@ class _HalamanPetaState extends State<HalamanPeta> {
               elevation: 2,
               borderRadius: BorderRadius.circular(8),
               color: const Color(0xEBFFFFFF),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Text(
-                  _galatWilayah ?? (_siap ? '${_titik.length} titik survei · $info' : 'Memuat data peta…'),
-                  style: const TextStyle(fontSize: 12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: _siap ? _bukaFilter : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    if (_siap && _galatWilayah == null)
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.filter_alt, size: 16, color: _filter.kosong ? Colors.black54 : const Color(0xFF2F6F6A)),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            '${_filter.ringkas()} · ${_titikTampil.length} dari ${_titik.length} titik',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const Icon(Icons.arrow_drop_down, size: 18),
+                      ]),
+                    Text(
+                      _galatWilayah ?? (_siap ? info : 'Memuat data peta…'),
+                      style: const TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
+                    if (_siap && _titik.isNotEmpty && _titikTampil.isEmpty)
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        const Flexible(child: Text('Tidak ada foto pada filter ini.', style: TextStyle(fontSize: 12))),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _filter = const FilterTitik();
+                            _saringTitik();
+                          }),
+                          child: const Text('Tampilkan semua'),
+                        ),
+                      ]),
+                  ]),
                 ),
               ),
             ),
@@ -1373,7 +1642,7 @@ class _HalamanPetaState extends State<HalamanPeta> {
         ),
         if (sorot != null)
           Positioned(
-            top: 52,
+            top: 70,
             left: 8,
             right: 80,
             child: Align(

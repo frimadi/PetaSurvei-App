@@ -59,7 +59,9 @@ class LabelGaris {
   final double lat;
   final double lon;
   final double panjangM;
-  const LabelGaris(this.nama, this.lat, this.lon, this.panjangM);
+  final bool titik; // label sebuah titik (digeser sedikit ke bawah agar tidak menutup ikonnya)
+  final int? warna; // warna teks (ARGB); null = hitam
+  const LabelGaris(this.nama, this.lat, this.lon, this.panjangM, {this.titik = false, this.warna});
 }
 
 double _panjangBagian(List<double> b) {

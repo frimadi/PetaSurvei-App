@@ -68,6 +68,11 @@ class LapisanTersimpan {
   int titik;
   int garis;
   int poligon;
+  double tebal; // tebal garis/tepi poligon, atau ukuran titik (1 sampai 10)
+  bool labelAktif; // tampilkan label di peta
+  String kolomLabel; // sumber label: '' = nama otomatis, '#panjang', '#nomor', atau nama kolom
+  Set<String>? atributTampil; // kolom di lembar rincian; null = semua
+  bool sembunyiKosong; // sembunyikan kolom yang nilainya kosong
 
   LapisanTersimpan({
     required this.id,
@@ -80,6 +85,11 @@ class LapisanTersimpan {
     this.titik = 0,
     this.garis = 0,
     this.poligon = 0,
+    this.tebal = 3.0,
+    this.labelAktif = false,
+    this.kolomLabel = '',
+    this.atributTampil,
+    this.sembunyiKosong = true,
   });
 
   Map<String, dynamic> metaJson() => {
@@ -91,6 +101,11 @@ class LapisanTersimpan {
         'titik': titik,
         'garis': garis,
         'poligon': poligon,
+        'tebal': tebal,
+        'label': labelAktif,
+        'kolomLabel': kolomLabel,
+        if (atributTampil != null) 'atr': atributTampil!.toList(),
+        'sembunyiKosong': sembunyiKosong,
       };
 }
 
@@ -124,6 +139,11 @@ class StoreImpor extends ChangeNotifier {
             titik: (e['titik'] as num?)?.toInt() ?? 0,
             garis: (e['garis'] as num?)?.toInt() ?? 0,
             poligon: (e['poligon'] as num?)?.toInt() ?? 0,
+            tebal: ((e['tebal'] as num?)?.toDouble() ?? 3.0).clamp(1.0, 10.0).toDouble(),
+            labelAktif: (e['label'] as bool?) ?? false,
+            kolomLabel: (e['kolomLabel'] ?? '').toString(),
+            atributTampil: e['atr'] is List ? {for (final x in (e['atr'] as List)) x.toString()} : null,
+            sembunyiKosong: (e['sembunyiKosong'] as bool?) ?? true,
           ));
         }
       }
@@ -187,6 +207,9 @@ class StoreImpor extends ChangeNotifier {
   }
 
   Future<void> perbarui() => _simpanMeta();
+
+  /// Memberi tahu pendengar (peta) tanpa menulis ke berkas, untuk perubahan beruntun seperti geser slider.
+  void segarkan() => notifyListeners();
 
   Future<void> hapus(LapisanTersimpan l) async {
     daftar.remove(l);

@@ -3,7 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'atribut.dart';
 import 'impor.dart';
+import 'label_lapisan.dart';
+import 'lembar_atribut.dart';
 import 'lembar_gaya.dart';
 import 'penyimpanan_lokal.dart';
 
@@ -69,6 +72,49 @@ class _HalamanImporState extends State<HalamanImpor> {
     if (ya == true) await s.hapus(l);
   }
 
+  Widget _pilihLabel(LapisanTersimpan l) {
+    final opsi = opsiLabel(l.fitur);
+    final nilai = kunciLabelSah(l.kolomLabel, l.fitur);
+    return Row(children: [
+      const Text('Sumber label: '),
+      Expanded(
+        child: DropdownButton<String>(
+          isExpanded: true,
+          isDense: true,
+          value: nilai,
+          items: [
+            for (final o in opsi) DropdownMenuItem(value: o.kunci, child: Text(o.teks, overflow: TextOverflow.ellipsis)),
+          ],
+          onChanged: (v) async {
+            l.kolomLabel = v ?? '';
+            await s.perbarui();
+          },
+        ),
+      ),
+    ]);
+  }
+
+  Future<void> _aturAtribut(LapisanTersimpan l) async {
+    final profil = profilKolom([for (final f in l.fitur) f.atribut]);
+    if (profil.isEmpty) {
+      setState(() => _pesan = 'Lapisan "${l.nama}" tidak punya atribut.');
+      return;
+    }
+    final terpilih = l.atributTampil ?? {for (final k in profil) k.nama};
+    final h = await lembarAtribut(
+      context,
+      judul: 'Atribut di rincian: ${l.nama}',
+      kolom: profil,
+      terpilih: terpilih,
+      sembunyiKosong: l.sembunyiKosong,
+      ketSetelUlang: 'Tampilkan semua',
+    );
+    if (h == null) return;
+    l.atributTampil = h.tampil;
+    l.sembunyiKosong = h.sembunyiKosong;
+    await s.perbarui();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -132,6 +178,47 @@ class _HalamanImporState extends State<HalamanImpor> {
                     '${l.format.toUpperCase()} · ${l.titik} titik, ${l.garis} garis, ${l.poligon} poligon${l.termuat ? '' : ' · memuat…'}',
                     style: const TextStyle(color: Colors.black54, fontSize: 12),
                   ),
+                  if (l.termuat) ...[
+                    Row(children: [
+                      const Icon(Icons.line_weight, size: 18, color: Colors.black54),
+                      const SizedBox(width: 6),
+                      const Text('Tebal'),
+                      Expanded(
+                        child: Slider(
+                          value: l.tebal,
+                          min: 1,
+                          max: 10,
+                          divisions: 18,
+                          label: l.tebal.toStringAsFixed(1),
+                          onChanged: (v) {
+                            setState(() => l.tebal = v);
+                            s.segarkan();
+                          },
+                          onChangeEnd: (_) => s.perbarui(),
+                        ),
+                      ),
+                      SizedBox(width: 30, child: Text(l.tebal.toStringAsFixed(1), style: const TextStyle(fontSize: 12))),
+                    ]),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Tampilkan label'),
+                      value: l.labelAktif,
+                      onChanged: (v) async {
+                        l.labelAktif = v;
+                        await s.perbarui();
+                      },
+                    ),
+                    if (l.labelAktif) _pilihLabel(l),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => _aturAtribut(l),
+                        icon: const Icon(Icons.checklist),
+                        label: const Text('Atribut di rincian…'),
+                      ),
+                    ),
+                  ],
                   Row(children: [
                     TextButton.icon(
                       onPressed: l.termuat

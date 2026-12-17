@@ -9,6 +9,7 @@ import 'daftar_ruas.dart';
 import 'galeri.dart';
 import 'gudang.dart';
 import 'nama_berkas.dart';
+import 'overlay_jarak.dart';
 import 'halaman_antrean.dart';
 import 'kompas.dart';
 import 'pilih_ruas.dart';
@@ -30,6 +31,10 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
   StreamSubscription<Position>? _gpsSub;
   Position? _pos;
   final _kompas = Kompas();
+  final _sudut = SudutKamera(); // [FITUR: Overlay jarak] pitch dan roll dari akselerometer
+  bool _jarakOn = false;
+  double _tinggiKam = 1.5;
+  double _fovKam = 65;
   Timer? _timer;
   final _ruas = TextEditingController();
   final _km = TextEditingController();
@@ -49,6 +54,10 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     _petugas.text = widget.gudang.baca('petugas');
     final k = widget.gudang.baca('kondisi');
     if (daftarKondisi.contains(k)) _kondisi = k;
+    _jarakOn = widget.gudang.baca('overlay_jarak', '0') == '1';
+    _tinggiKam = (double.tryParse(widget.gudang.baca('tinggi_kamera', '1.5')) ?? 1.5).clamp(0.8, 2.2).toDouble();
+    _fovKam = (double.tryParse(widget.gudang.baca('fov_kamera', '65')) ?? 65).clamp(50, 85).toDouble();
+    if (_jarakOn) _sudut.mulai();
     _kompas.mulai();
     _timer = Timer.periodic(const Duration(milliseconds: 400), (_) {
       if (mounted) setState(() {});
@@ -62,6 +71,8 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _gpsSub?.cancel();
+    _sudut.henti();
+    _sudut.dispose();
     _kompas.henti();
     _kam?.dispose();
     _ruas.dispose();
@@ -250,9 +261,50 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     return Center(
       child: AspectRatio(
         aspectRatio: 1 / k.value.aspectRatio,
-        child: k.buildPreview(),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            k.buildPreview(),
+            if (_jarakOn)
+              IgnorePointer(
+                child: CustomPaint(
+                  painter: PelukisJarak(sudut: _sudut, tinggi: _tinggiKam, fov: _fovKam),
+                ),
+              ),
+          ],
+        ),
       ),
     );
+  }
+
+  // ---------- Overlay jarak (perkiraan) ----------
+
+  void _alihJarak() {
+    setState(() => _jarakOn = !_jarakOn);
+    if (_jarakOn) {
+      _sudut.mulai();
+    } else {
+      _sudut.henti();
+    }
+    widget.gudang.tulis('overlay_jarak', _jarakOn ? '1' : '0');
+  }
+
+  void _bukaKalibrasi() {
+    showModalBottomSheet<void>(
+      context: context,
+      barrierColor: Colors.transparent,
+      builder: (_) => PanelKalibrasi(
+        tinggi: _tinggiKam,
+        fov: _fovKam,
+        onUbah: (t, f) => setState(() {
+          _tinggiKam = t;
+          _fovKam = f;
+        }),
+      ),
+    ).whenComplete(() {
+      widget.gudang.tulis('tinggi_kamera', _tinggiKam.toStringAsFixed(2));
+      widget.gudang.tulis('fov_kamera', _fovKam.toStringAsFixed(0));
+    });
   }
 
   Widget _chip(String teks, Color warna, {IconData? ikon}) => Container(
@@ -480,6 +532,15 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
                         _chip(arah == null ? 'Arah —' : 'Arah ${arah.round()}°', Colors.blueGrey),
                         _chip(_kompas.lanskap ? 'Foto lanskap' : 'Foto potret', Colors.black54,
                             ikon: Icons.screen_rotation),
+                        GestureDetector(
+                          onTap: _alihJarak,
+                          onLongPress: _jarakOn ? _bukaKalibrasi : null,
+                          child: _chip(
+                            _jarakOn ? 'Jarak: ON' : 'Jarak: OFF',
+                            _jarakOn ? Colors.teal : Colors.black54,
+                            ikon: Icons.straighten,
+                          ),
+                        ),
                       ]),
                     ),
                   ],

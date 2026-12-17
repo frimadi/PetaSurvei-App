@@ -15,6 +15,7 @@ import 'layanan.dart';
 import 'penyimpanan_lokal.dart';
 import 'pengunggah.dart';
 import 'perekam.dart';
+import 'filter_titik.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,7 +43,12 @@ Future<void> main() async {
   try {
     await cacheFoto.muat();
   } catch (_) {}
-  final layanan = Layanan(keterangan: keterangan, impor: impor, perekam: perekam, cacheFoto: cacheFoto);
+  final layanan = Layanan(
+      keterangan: keterangan,
+      impor: impor,
+      perekam: perekam,
+      cacheFoto: cacheFoto,
+      filterPeta: StatusFilter(FilterTitik.bulanIni(DateTime.now())));
   runApp(SurveiJalanApp(
       gudang: gudang,
       pengunggah: Pengunggah(gudang),

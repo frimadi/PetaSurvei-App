@@ -85,7 +85,7 @@ class HalamanTentang extends StatelessWidget {
             'sehingga bisa dipakai tanpa sinyal: cari jalan atau titik, lihat titik terdekat, dan lihat posisi Anda. '
             'Ketuk tombol segarkan di tab Peta saat ada sinyal untuk mengunduh titik terbaru. Peta dasar (OSM/satelit) hanya tampil bila ada sinyal. '
             'Peta online (website) ada di menu titik tiga. Untuk navigasi jalan tanpa sinyal, unduh peta offline Kotawaringin Timur di Google Maps.'),
-        _judul(context, 'Fitur peta (v0.10)'),
+        _judul(context, 'Fitur peta (v0.11)'),
         _langkah(8, 'Tampilan peta',
             'Titik foto yang berdekatan digabung menjadi lingkaran berangka; ketuk untuk memperbesar. Nama jalan muncul saat peta diperbesar. '
             'Warna dan tebal garis jalan bebas diatur di menu titik tiga > Tampilan jalan, termasuk tombol nyala/mati nama jalan.'),
@@ -97,7 +97,16 @@ class HalamanTentang extends StatelessWidget {
             'Interval titik dan batas akurasi diatur di Pengaturan.'),
         _langkah(11, 'Impor dan ekspor',
             'Impor GeoJSON, GPX, atau KML (maks. 5 MB) sebagai lapisan di peta lewat menu Lapisan impor. Ekspor titik survei, keterangan, dan trase ke GPX, KML, GeoJSON, atau CSV (dengan opsi UTM) lewat menu Ekspor data.'),
-        _langkah(12, 'Foto offline',
+        _langkah(12, 'Filter foto di peta',
+            'Saat aplikasi dibuka, peta hanya menampilkan foto bulan ini supaya angka di lingkaran tidak terlalu besar. Ketuk kotak di kiri atas peta untuk mengubah filter: '
+            'tahun, bulan, tanggal, kecamatan, desa, kondisi, dan petugas. Pilih Semua untuk menampilkan seluruh foto. Foto yang belum terkirim selalu tampil.'),
+        _langkah(13, 'Ketuk jalan SK dan atribut',
+            'Ketuk garis trase SK Jalan di peta untuk melihat atributnya (nama, status, fungsi, panjang, dan lainnya). Tombol Atur kolom memilih kolom yang ditampilkan. '
+            'Di Lapisan impor, tiap lapisan punya pengaturan tebal garis, label (satu atribut, tampil saat peta didekatkan), dan pilihan kolom rincian.'),
+        _langkah(14, 'Jarak di kamera survei',
+            'Chip Jarak di layar kamera menampilkan garis perkiraan jarak di tanah dan angka di crosshair. Tahan chip saat ON untuk kalibrasi tinggi kamera dan sudut pandang. '
+            'Angka hanya perkiraan; foto hasil jepretan tidak memuat garis.'),
+        _langkah(15, 'Foto offline',
             'Di Pengaturan > Siapkan untuk lapangan, unduh foto titik survei per kecamatan atau ruas saat ada sinyal agar bisa dilihat tanpa sinyal.'),
         _judul(context, 'Catatan penting'),
         const Text(

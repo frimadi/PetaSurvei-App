@@ -29,6 +29,8 @@ Future<void> _bagikan(List<File> berkas, String teks) async {
 Future<void> lembarEkspor(
   BuildContext context, {
   required List<TitikPeta> titik,
+  List<TitikPeta>? titikSemua, // semua titik, bila [titik] sudah disaring oleh filter
+  String? ketFilter, // ringkasan filter yang aktif
   required List<Keterangan> keterangan,
   required List<Trase> trase,
   String judul = 'Ekspor data',
@@ -37,16 +39,18 @@ Future<void> lembarEkspor(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (c) => _LembarEkspor(judul: judul, titik: titik, keterangan: keterangan, trase: trase),
+    builder: (c) => _LembarEkspor(judul: judul, titik: titik, titikSemua: titikSemua, ketFilter: ketFilter, keterangan: keterangan, trase: trase),
   );
 }
 
 class _LembarEkspor extends StatefulWidget {
   final String judul;
   final List<TitikPeta> titik;
+  final List<TitikPeta>? titikSemua;
+  final String? ketFilter;
   final List<Keterangan> keterangan;
   final List<Trase> trase;
-  const _LembarEkspor({required this.judul, required this.titik, required this.keterangan, required this.trase});
+  const _LembarEkspor({required this.judul, required this.titik, this.titikSemua, this.ketFilter, required this.keterangan, required this.trase});
 
   @override
   State<_LembarEkspor> createState() => _LembarEksporState();
@@ -56,13 +60,16 @@ class _LembarEksporState extends State<_LembarEkspor> {
   late bool _pTitik = widget.titik.isNotEmpty;
   late bool _pKet = widget.keterangan.isNotEmpty;
   late bool _pTrase = widget.trase.isNotEmpty;
+  bool _semuaTitik = false; // true = abaikan filter peta
+  List<TitikPeta> get _titikPakai => (_semuaTitik && widget.titikSemua != null) ? widget.titikSemua! : widget.titik;
+  bool get _filterMenyaring => widget.titikSemua != null && widget.titikSemua!.length != widget.titik.length;
   String _format = 'GPX';
   bool _utm = false;
   bool _sibuk = false;
   String? _hasil;
 
   PaketEkspor _paket() => PaketEkspor(
-        titik: _pTitik ? widget.titik : const [],
+        titik: _pTitik ? _titikPakai : const [],
         keterangan: _pKet ? widget.keterangan : const [],
         trase: _pTrase ? widget.trase : const [],
       );
@@ -113,7 +120,7 @@ class _LembarEksporState extends State<_LembarEkspor> {
     });
     try {
       final s = _stempel();
-      final p = PaketEkspor(titik: widget.titik, keterangan: widget.keterangan, trase: widget.trase);
+      final p = PaketEkspor(titik: widget.titikSemua ?? widget.titik, keterangan: widget.keterangan, trase: widget.trase);
       final berkas = <File>[
         await _tulis('cadangan_survei_jalan_$s.json', cadanganJson(widget.keterangan, widget.trase)),
         await _tulis('survei_jalan_$s.geojson', eksporGeoJson(p)),
@@ -137,10 +144,21 @@ class _LembarEksporState extends State<_LembarEkspor> {
         const SizedBox(height: 4),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text('Titik survei foto (${widget.titik.length})'),
+          title: Text('Titik survei foto (${_titikPakai.length}${_filterMenyaring && !_semuaTitik ? ', sesuai filter' : ''})'),
           value: _pTitik,
-          onChanged: widget.titik.isEmpty ? null : (v) => setState(() => _pTitik = v ?? false),
+          onChanged: _titikPakai.isEmpty ? null : (v) => setState(() => _pTitik = v ?? false),
         ),
+        if (_filterMenyaring)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Semua titik (${widget.titikSemua!.length})'),
+            subtitle: Text('Mati: hanya yang tampil di peta (${widget.ketFilter ?? 'filter aktif'})'),
+            value: _semuaTitik,
+            onChanged: (v) => setState(() {
+              _semuaTitik = v;
+              _pTitik = _titikPakai.isNotEmpty;
+            }),
+          ),
         CheckboxListTile(
           contentPadding: EdgeInsets.zero,
           title: Text('Titik keterangan (${widget.keterangan.length})'),
