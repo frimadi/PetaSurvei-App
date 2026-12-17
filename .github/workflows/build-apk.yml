@@ -55,10 +55,9 @@ jobs:
           cat > ~/.gradle/init.d/compilesdk.gradle <<'EOF3'
           allprojects { p ->
             def pasang = {
-              p.afterEvaluate {
-                if (p.extensions.findByName("android") != null) {
-                  p.android.compileSdk = 36
-                }
+              def ac = p.extensions.findByName("androidComponents")
+              if (ac != null) {
+                ac.finalizeDsl { ext -> ext.compileSdk = 36 }
               }
             }
             p.plugins.withId("com.android.library", pasang)
