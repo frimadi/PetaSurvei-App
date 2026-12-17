@@ -84,6 +84,7 @@ jobs:
           rc=0
           dart run tests/uji_v010.dart 2>&1 | tee logs/uji.log || rc=1
           dart run tests/uji_v011.dart 2>&1 | tee -a logs/uji.log || rc=1
+          dart run tests/uji_v012.dart 2>&1 | tee -a logs/uji.log || rc=1
           exit $rc
       - name: "[8] Unduh paket (pub get)"
         working-directory: build_app
