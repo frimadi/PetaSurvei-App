@@ -37,7 +37,7 @@ jobs:
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             cp app_icon/ic_launcher-$d.png build_app/android/app/src/main/res/mipmap-$d/ic_launcher.png
           done
-      - name: "[5] Matikan lint-vital dan paksa compileSdk 36 untuk semua plugin"
+      - name: "[5] Matikan lint-vital (bug plugin kamera)"
         run: |
           mkdir -p ~/.gradle/init.d
           cat > ~/.gradle/init.d/nolint.gradle <<'EOF2'
@@ -45,16 +45,6 @@ jobs:
             tasks.configureEach { t ->
               if (t.name.startsWith("lintVital")) {
                 t.enabled = false
-              }
-            }
-            afterEvaluate { p ->
-              if (p.name != "app" && p.hasProperty("android")) {
-                try {
-                  p.android.compileSdk = 36
-                  println("compileSdk 36 dipasang untuk plugin: " + p.name)
-                } catch (Throwable e) {
-                  println("compileSdk dilewati untuk " + p.name + ": " + e.message)
-                }
               }
             }
           }
@@ -70,12 +60,15 @@ jobs:
           else
             echo "::warning::Secret DEBUG_KEYSTORE_BASE64 belum diisi. APK memakai kunci sementara dan TIDAK bisa memperbarui aplikasi lama (data aplikasi akan hilang saat dicopot)."
           fi
-      - name: "[7] Uji logika murni (cluster, impor, ekspor, trase)"
+      - name: "[7] Uji logika murni (cluster, impor, ekspor, trase, filter, atribut, label)"
         continue-on-error: true
         run: |
           mkdir -p logs
           set -o pipefail
-          dart run tests/uji_v010.dart 2>&1 | tee logs/uji.log
+          rc=0
+          dart run tests/uji_v010.dart 2>&1 | tee logs/uji.log || rc=1
+          dart run tests/uji_v011.dart 2>&1 | tee -a logs/uji.log || rc=1
+          exit $rc
       - name: "[8] Unduh paket (pub get)"
         working-directory: build_app
         run: |
@@ -92,11 +85,11 @@ jobs:
           set -o pipefail
           flutter build apk --release 2>&1 | tee ../logs/build.log
       - name: "[11] Beri nama berkas APK"
-        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk SurveiJalan-v0.10.apk
+        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk SurveiJalan-v0.11.apk
       - name: "[12] Cetak sidik jari tanda tangan (harus sama di setiap build)"
         run: |
           AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
-          "$AS" verify --print-certs SurveiJalan-v0.10.apk | grep -i "SHA-256" || true
+          "$AS" verify --print-certs SurveiJalan-v0.11.apk | grep -i "SHA-256" || true
       - name: "[13] Ringkasan per fitur (tanda galat)"
         if: always()
         run: python3 tool/ringkas_galat.py logs
@@ -104,7 +97,7 @@ jobs:
         if: success()
         with:
           name: survei-jalan-apk
-          path: SurveiJalan-v0.10.apk
+          path: SurveiJalan-v0.11.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
