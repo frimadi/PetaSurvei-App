@@ -32,5 +32,7 @@
   "lembar_ruas.dart": "Ketuk trase SK",
   "label_lapisan.dart": "Label per lapisan impor",
   "overlay_jarak.dart": "Overlay jarak di kamera survei",
-  "halaman_survei.dart": "Kamera survei"
+  "halaman_survei.dart": "Kamera survei",
+  "overlay_lebar.dart": "Overlay lebar jalan di kamera survei",
+  "hitung_lebar.dart": "Overlay lebar jalan di kamera survei"
 }

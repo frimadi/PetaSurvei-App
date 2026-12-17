@@ -6,7 +6,7 @@
 3. **Tebal garis per lapisan impor** (slider 1–10; untuk titik menjadi ukuran ikon).
 4. **Label per lapisan impor**: saklar, satu atribut sumber (nama otomatis, kolom mana saja, panjang, atau nomor urut). Tampil mulai zoom 13 dan bersaing dengan nama jalan SK di satu kisi agar tidak bertumpuk.
 5. **Filter foto di peta** (Tahun > Bulan > Tanggal, Kecamatan > Desa, Kondisi, Petugas). Awal dibuka: bulan ini. Angka cluster ikut filter.
-6. **Overlay jarak di kamera survei** (chip Jarak ON/OFF, tahan untuk kalibrasi). Dari draf USULAN-PERUBAHAN.md; argumen `samplingPeriod` dihapus agar sama dengan kompas.dart.
+6. **Overlay lebar jalan di kamera survei** (chip Lebar ON/OFF, tahan chip atau ketuk "Tinggi kamera" untuk mengatur; menggantikan overlay jarak). Dari draf USULAN-PERUBAHAN.md; argumen `samplingPeriod` dihapus agar sama dengan kompas.dart.
 
 ## Aturan filter
 - Filter awal = bulan dan tahun menurut tanggal HP, disimpan selama aplikasi terbuka (tidak diingat setelah aplikasi ditutup).
@@ -21,6 +21,9 @@
   `python3 tool/atribut_sk.py SK_Jalan_Kotim_2026.geojson app_src/assets/data/atr_kab.json K`
   `python3 tool/atribut_sk.py SK-Jalan-Desa-2026.geojson app_src/assets/data/atr_desa.json D`
 - Nilai kosong, "0", "0.0", dan "-" dibuang; kolom teknis dibuang. Teks sumber (mis. "Rusak Ringa") ditampilkan apa adanya.
+
+## Perbaikan build (17 Des 2026)
+Bila build gagal di `:file_picker:checkReleaseAarMetadata`: langkah baru [5b] di build-apk.yml memaksa compileSdk 36 untuk semua plugin. Tempel ulang build-apk.yml saja; kode aplikasi tidak berubah.
 
 ## Cara menimpa repo
 Sama seperti v0.10 (lihat CATATAN-v0.10.md): salin semua isi folder ke akar repo, lalu tempel `_salin-ke-.github-workflows/build-apk.yml` ke `.github/workflows/build-apk.yml`. APK bernama `SurveiJalan-v0.11.apk` dan memakai kunci tanda tangan yang sama.
@@ -40,3 +43,10 @@ Sama seperti v0.10 (lihat CATATAN-v0.10.md): salin semua isi folder ke akar repo
 - Foto hasil jepretan tidak memuat garis jarak (hanya pratinjau).
 - Kisi samping untuk lebar jalan belum ada; menunggu hasil kalibrasi jarak di lapangan.
 - Filter tidak diingat setelah aplikasi ditutup.
+
+## Overlay lebar jalan (menggantikan overlay jarak di chip)
+- Chip `Lebar: ON/OFF` menampilkan penggaris melintang bersumbu "As Jalan". Baca lebar = angka tepi kiri jalan + angka tepi kanan jalan pada penggaris. Pakai HP posisi potret.
+- Tinggi kamera: ketuk chip `Tinggi kamera ... m` di kanan bawah pratinjau (rentang 0,5-2,5 m, tombol +/- 0,05 m). Tersimpan otomatis.
+- Kalibrasi: bentangkan meteran di jalan, atur tinggi kamera sampai angka penggaris cocok; FOV belakangan.
+- Rumus ada di `hitung_lebar.dart`, diuji `tests/uji_v012.dart`. `overlay_jarak.dart` tetap ada hanya untuk `SudutKamera` (sensor).
+- Perkiraan galat setelah kalibrasi: sekitar 0,2-0,3 m untuk jalan 3-4 m. Penggaris di atas 25 m dari kamera diberi peringatan. Foto hasil jepretan tidak memuat penggaris.

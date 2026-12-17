@@ -9,7 +9,8 @@ import 'daftar_ruas.dart';
 import 'galeri.dart';
 import 'gudang.dart';
 import 'nama_berkas.dart';
-import 'overlay_jarak.dart';
+import 'overlay_jarak.dart' show SudutKamera;
+import 'overlay_lebar.dart';
 import 'halaman_antrean.dart';
 import 'kompas.dart';
 import 'pilih_ruas.dart';
@@ -31,8 +32,8 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
   StreamSubscription<Position>? _gpsSub;
   Position? _pos;
   final _kompas = Kompas();
-  final _sudut = SudutKamera(); // [FITUR: Overlay jarak] pitch dan roll dari akselerometer
-  bool _jarakOn = false;
+  final _sudut = SudutKamera(); // [FITUR: Overlay lebar] pitch dan roll dari akselerometer
+  bool _lebarOn = false;
   double _tinggiKam = 1.5;
   double _fovKam = 65;
   Timer? _timer;
@@ -54,10 +55,10 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     _petugas.text = widget.gudang.baca('petugas');
     final k = widget.gudang.baca('kondisi');
     if (daftarKondisi.contains(k)) _kondisi = k;
-    _jarakOn = widget.gudang.baca('overlay_jarak', '0') == '1';
-    _tinggiKam = (double.tryParse(widget.gudang.baca('tinggi_kamera', '1.5')) ?? 1.5).clamp(0.8, 2.2).toDouble();
+    _lebarOn = widget.gudang.baca('overlay_lebar', '0') == '1';
+    _tinggiKam = (double.tryParse(widget.gudang.baca('tinggi_kamera', '1.5')) ?? 1.5).clamp(0.5, 2.5).toDouble();
     _fovKam = (double.tryParse(widget.gudang.baca('fov_kamera', '65')) ?? 65).clamp(50, 85).toDouble();
-    if (_jarakOn) _sudut.mulai();
+    if (_lebarOn) _sudut.mulai();
     _kompas.mulai();
     _timer = Timer.periodic(const Duration(milliseconds: 400), (_) {
       if (mounted) setState(() {});
@@ -265,10 +266,23 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
           fit: StackFit.expand,
           children: [
             k.buildPreview(),
-            if (_jarakOn)
+            if (_lebarOn)
               IgnorePointer(
                 child: CustomPaint(
-                  painter: PelukisJarak(sudut: _sudut, tinggi: _tinggiKam, fov: _fovKam),
+                  painter: PelukisLebar(sudut: _sudut, tinggi: _tinggiKam, fov: _fovKam),
+                ),
+              ),
+            if (_lebarOn)
+              Positioned(
+                right: 8,
+                bottom: 30,
+                child: GestureDetector(
+                  onTap: _bukaKalibrasi,
+                  child: _chip(
+                    'Tinggi kamera ${_tinggiKam.toStringAsFixed(2).replaceAll('.', ',')} m',
+                    Colors.black54,
+                    ikon: Icons.edit,
+                  ),
                 ),
               ),
           ],
@@ -277,23 +291,23 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     );
   }
 
-  // ---------- Overlay jarak (perkiraan) ----------
+  // ---------- Overlay lebar jalan (perkiraan) ----------
 
-  void _alihJarak() {
-    setState(() => _jarakOn = !_jarakOn);
-    if (_jarakOn) {
+  void _alihLebar() {
+    setState(() => _lebarOn = !_lebarOn);
+    if (_lebarOn) {
       _sudut.mulai();
     } else {
       _sudut.henti();
     }
-    widget.gudang.tulis('overlay_jarak', _jarakOn ? '1' : '0');
+    widget.gudang.tulis('overlay_lebar', _lebarOn ? '1' : '0');
   }
 
   void _bukaKalibrasi() {
     showModalBottomSheet<void>(
       context: context,
       barrierColor: Colors.transparent,
-      builder: (_) => PanelKalibrasi(
+      builder: (_) => PanelKalibrasiLebar(
         tinggi: _tinggiKam,
         fov: _fovKam,
         onUbah: (t, f) => setState(() {
@@ -533,11 +547,11 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
                         _chip(_kompas.lanskap ? 'Foto lanskap' : 'Foto potret', Colors.black54,
                             ikon: Icons.screen_rotation),
                         GestureDetector(
-                          onTap: _alihJarak,
-                          onLongPress: _jarakOn ? _bukaKalibrasi : null,
+                          onTap: _alihLebar,
+                          onLongPress: _lebarOn ? _bukaKalibrasi : null,
                           child: _chip(
-                            _jarakOn ? 'Jarak: ON' : 'Jarak: OFF',
-                            _jarakOn ? Colors.teal : Colors.black54,
+                            _lebarOn ? 'Lebar: ON' : 'Lebar: OFF',
+                            _lebarOn ? Colors.teal : Colors.black54,
                             ikon: Icons.straighten,
                           ),
                         ),
