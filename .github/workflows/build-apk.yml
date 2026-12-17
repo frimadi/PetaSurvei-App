@@ -49,6 +49,23 @@ jobs:
             }
           }
           EOF2
+      - name: "[5b] Samakan compileSdk semua plugin ke 36 (syarat flutter_plugin_android_lifecycle)"
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/compilesdk.gradle <<'EOF3'
+          allprojects { p ->
+            def pasang = {
+              p.afterEvaluate {
+                if (p.extensions.findByName("android") != null) {
+                  p.android.compileSdk = 36
+                }
+              }
+            }
+            p.plugins.withId("com.android.library", pasang)
+            p.plugins.withId("com.android.application", pasang)
+          }
+          EOF3
+          cat ~/.gradle/init.d/compilesdk.gradle
       - name: "[6] Pasang kunci tanda tangan tetap"
         env:
           KUNCI: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
