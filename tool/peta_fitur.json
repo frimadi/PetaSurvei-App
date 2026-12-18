@@ -34,5 +34,6 @@
   "overlay_jarak.dart": "Overlay jarak di kamera survei",
   "halaman_survei.dart": "Kamera survei",
   "overlay_lebar.dart": "Overlay lebar jalan di kamera survei",
-  "hitung_lebar.dart": "Overlay lebar jalan di kamera survei"
+  "hitung_lebar.dart": "Overlay lebar jalan di kamera survei",
+  "tempel_penggaris.dart": "Penggaris lebar ikut di foto"
 }

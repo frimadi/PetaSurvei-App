@@ -195,7 +195,7 @@ class _HalamanPengaturanState extends State<HalamanPengaturan> {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Simpan juga ke galeri'),
-          subtitle: const Text('Foto asli disalin ke album "Survei Jalan" di galeri HP sebagai cadangan. Bila Google Foto aktif, foto dapat ikut tercadang ke akun Google di HP ini.'),
+          subtitle: const Text('Foto asli disalin ke album "InfraSPECT" di galeri HP sebagai cadangan. Bila Google Foto aktif, foto dapat ikut tercadang ke akun Google di HP ini.'),
           value: _galeri,
           onChanged: (v) {
             setState(() => _galeri = v);

@@ -4,6 +4,7 @@
 // (lihat hitung_lebar.dart). Pitch dan roll dari SudutKamera (overlay_jarak.dart).
 // Cara baca: arahkan HP ke jalan, bidik sampai penggaris menyentuh permukaan jalan,
 // lalu jumlahkan angka di tepi kiri dan tepi kanan jalan.
+// v0.12: bisa dipakai potret maupun lanskap, dan baris penggaris bisa digeser (pecahan [baris]).
 
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -13,13 +14,12 @@ import 'overlay_jarak.dart' show SudutKamera;
 class PelukisLebar extends CustomPainter {
   final SudutKamera sudut;
   final double tinggi; // meter, tinggi kamera dari tanah
-  final double fov; // derajat, sepanjang tinggi layar saat potret
+  final double fov; // derajat, sepanjang sisi panjang gambar
+  final double baris; // letak penggaris: pecahan tinggi kotak di bawah titik tengah
 
-  PelukisLebar({required this.sudut, required this.tinggi, required this.fov})
+  PelukisLebar({required this.sudut, required this.tinggi, required this.fov, required this.baris})
       : super(repaint: sudut);
 
-  /// Letak penggaris: pecahan tinggi layar di bawah titik tengah.
-  static const _barisPecahan = 0.18;
   static const _jarakMaksAkurat = 25.0;
 
   static String _fmt(double d) => d.toStringAsFixed(1).replaceAll('.', ',');
@@ -44,24 +44,27 @@ class PelukisLebar extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (!sudut.siap) return;
-    final panjang = size.longestSide;
-    final yBaris = size.height * _barisPecahan;
-    final s = hitungSkalaLebar(
-      tinggi: tinggi,
+    final c = size.center(Offset.zero);
+    final geo = susunPenggaris(
+      lebar: size.width,
+      tinggiBox: size.height,
+      tinggiKamera: tinggi,
       pitchBawahDeg: sudut.pitchBawah,
       fovDeg: fov,
-      tinggiLayar: size.height,
-      yBaris: yBaris,
+      rollDeg: sudut.roll,
+      barisPecahan: baris,
     );
-    final c = size.center(Offset.zero);
 
-    if (s == null) {
+    if (geo == null) {
       _teks(canvas, 'Tundukkan HP sampai penggaris menyentuh jalan',
           Offset(c.dx, size.height * 0.72), ukuran: 13, tengah: true);
       return;
     }
+    final s = geo.skala;
 
-    final px = s.pxPerM;
+    final garisAs = Paint()
+      ..color = Colors.white70
+      ..strokeWidth = 1.5;
     final putih = Paint()
       ..color = Colors.white
       ..strokeWidth = 2;
@@ -71,45 +74,21 @@ class PelukisLebar extends CustomPainter {
 
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    for (final g in geo.garis) {
+      final p = g.jenis == 0 ? garisAs : (g.jenis == 1 ? putih : tipis);
+      canvas.drawLine(Offset(g.x1, g.y1), Offset(g.x2, g.y2), p);
+    }
+    for (final l in geo.label) {
+      _teks(canvas, l.teks, Offset(l.x, l.y), ukuran: 12, tengah: true);
+    }
+    // Tulisan "As Jalan" ikut miring bersama as.
+    canvas.save();
     canvas.translate(c.dx, c.dy);
     canvas.rotate(sudut.roll * math.pi / 180);
-
-    // As jalan: garis putus-putus tegak di tengah.
-    final garisAs = Paint()
-      ..color = Colors.white70
-      ..strokeWidth = 1.5;
-    for (double y = -panjang; y < panjang; y += 14) {
-      canvas.drawLine(Offset(0, y), Offset(0, y + 7), garisAs);
-    }
-    canvas.save();
     canvas.translate(-14, size.height / 2 - 40);
     canvas.rotate(-math.pi / 2);
     _teks(canvas, 'As Jalan', Offset.zero, ukuran: 11, warna: Colors.white70);
     canvas.restore();
-
-    // Penggaris.
-    canvas.drawLine(Offset(-panjang, yBaris), Offset(panjang, yBaris), putih);
-    final langkahKecil = px >= 60 ? 0.1 : (px >= 20 ? 0.5 : 1.0);
-    final langkahLabel = px >= 30 ? 1 : (px >= 14 ? 2 : 5);
-    final maksM = panjang / px;
-    final n = (maksM / langkahKecil).ceil();
-    for (var i = -n; i <= n; i++) {
-      final m = i * langkahKecil;
-      final x = m * px;
-      final bulat = (m - m.round()).abs() < 1e-6;
-      final setengah = (m * 2 - (m * 2).round()).abs() < 1e-6;
-      double tinggiTik = 7;
-      if (bulat) {
-        tinggiTik = 18;
-      } else if (setengah) {
-        tinggiTik = 12;
-      }
-      canvas.drawLine(Offset(x, yBaris), Offset(x, yBaris - tinggiTik), tipis);
-      if (bulat && m.round() % langkahLabel == 0) {
-        final nilai = m.abs().round();
-        _teks(canvas, '$nilai m', Offset(x, yBaris + 14), ukuran: 12, tengah: true);
-      }
-    }
     canvas.restore();
 
     // Crosshair kecil di tengah layar (tidak ikut roll).
@@ -131,7 +110,7 @@ class PelukisLebar extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PelukisLebar old) => old.tinggi != tinggi || old.fov != fov;
+  bool shouldRepaint(PelukisLebar old) => old.tinggi != tinggi || old.fov != fov || old.baris != baris;
 }
 
 /// Panel geser untuk mengatur tinggi kamera (dan FOV) sambil melihat penggarisnya.
@@ -158,7 +137,7 @@ class _PanelKalibrasiLebarState extends State<PanelKalibrasiLebar> {
   Widget build(BuildContext context) {
     final tema = Theme.of(context).textTheme;
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -186,7 +165,7 @@ class _PanelKalibrasiLebarState extends State<PanelKalibrasiLebar> {
                 onPressed: () => _setT((_t + 0.05)),
               ),
             ]),
-            Text('Sudut pandang (FOV): ${_f.round()}°'),
+            Text('Sudut pandang (FOV, sisi panjang): ${_f.round()}°'),
             Slider(
               value: _f,
               min: 50,
@@ -200,7 +179,7 @@ class _PanelKalibrasiLebarState extends State<PanelKalibrasiLebar> {
             Row(children: [
               Expanded(
                 child: Text(
-                  'Bentangkan meteran di jalan, atur tinggi kamera sampai angka penggaris cocok. Atur tinggi dulu, FOV belakangan.',
+                  'Bentangkan meteran di jalan, atur tinggi kamera sampai angka penggaris cocok. Atur tinggi dulu, FOV belakangan. Berlaku untuk potret dan lanskap. Geser jari naik-turun di pratinjau untuk memindah penggaris.',
                   style: tema.bodySmall,
                 ),
               ),

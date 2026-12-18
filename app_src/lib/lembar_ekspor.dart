@@ -105,7 +105,7 @@ class _LembarEksporState extends State<_LembarEkspor> {
             berkas.add(await _tulis('survei_jalan_trase_$s.csv', eksporCsvTrase(p.trase, utm: _utm)));
           }
       }
-      await _bagikan(berkas, 'Data Survei Jalan ($_format)');
+      await _bagikan(berkas, 'Data InfraSPECT ($_format)');
     } catch (e) {
       if (mounted) setState(() => _hasil = 'Gagal membuat berkas ekspor.');
     } finally {
@@ -126,7 +126,7 @@ class _LembarEksporState extends State<_LembarEkspor> {
         await _tulis('survei_jalan_$s.geojson', eksporGeoJson(p)),
         await _tulis('survei_jalan_titik_$s.csv', eksporCsvTitik(p, utm: true)),
       ];
-      await _bagikan(berkas, 'Cadangan data Survei Jalan');
+      await _bagikan(berkas, 'Cadangan data InfraSPECT');
     } catch (e) {
       if (mounted) setState(() => _hasil = 'Gagal membuat cadangan.');
     } finally {

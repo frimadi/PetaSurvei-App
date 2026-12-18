@@ -50,7 +50,7 @@ String _utcMs(int ms) =>
 String eksporGpx(PaketEkspor p) {
   final b = StringBuffer()
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
-    ..writeln('<gpx version="1.1" creator="Survei Jalan" xmlns="http://www.topografix.com/GPX/1/1">');
+    ..writeln('<gpx version="1.1" creator="InfraSPECT" xmlns="http://www.topografix.com/GPX/1/1">');
   for (final t in p.titik) {
     b
       ..writeln('  <wpt lat="${t.lat}" lon="${t.lon}">')
@@ -93,7 +93,7 @@ String eksporKml(PaketEkspor p) {
     ..writeln('<?xml version="1.0" encoding="UTF-8"?>')
     ..writeln('<kml xmlns="http://www.opengis.net/kml/2.2">')
     ..writeln('<Document>')
-    ..writeln('  <name>Survei Jalan</name>');
+    ..writeln('  <name>InfraSPECT</name>');
   if (p.titik.isNotEmpty) {
     b.writeln('  <Folder><name>Titik survei</name>');
     for (final t in p.titik) {
@@ -315,7 +315,7 @@ String eksporCsvTrase(List<Trase> daftar, {bool utm = false}) {
 
 /// Cadangan mentah (JSON) untuk titik keterangan dan trase.
 String cadanganJson(List<Keterangan> k, List<Trase> r) => const JsonEncoder.withIndent('  ').convert({
-      'aplikasi': 'Survei Jalan',
+      'aplikasi': 'InfraSPECT',
       'keterangan': [for (final e in k) e.toJson()],
       'trase': [for (final e in r) e.toJson()],
     });

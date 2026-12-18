@@ -74,7 +74,7 @@ String susunPesanBagikan({
   required bool terkirim,
 }) {
   final nama = ruas.trim().isEmpty ? '(Jalan tidak diisi)' : ruas.trim();
-  final b = StringBuffer('*Survei Jalan*\n');
+  final b = StringBuffer('*InfraSPECT*\n');
   b.writeln(idRuas.isEmpty ? nama : '$nama ($idRuas)');
   final rinci = [if (sta.isNotEmpty) 'STA $sta', if (kondisi.isNotEmpty) kondisi];
   if (rinci.isNotEmpty) b.writeln(rinci.join(' | '));

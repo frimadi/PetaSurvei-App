@@ -73,9 +73,9 @@ class SurveiJalanApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Survei Jalan',
+        title: 'InfraSPECT',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF2F6F6A)),
+        theme: ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF5D50CC)),
         home: Beranda(
             gudang: gudang, pengunggah: pengunggah, daftarRuas: daftarRuas, titikServer: titikServer, layanan: layanan),
       );
@@ -137,7 +137,7 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
       builder: (c) => AlertDialog(
         title: const Text('Salinan foto di galeri'),
         content: const Text(
-            'Mulai versi 0.7, foto survei juga disalin ke album "Survei Jalan" di galeri HP sebagai cadangan Anda. '
+            'Mulai versi 0.7, foto survei juga disalin ke album "InfraSPECT" di galeri HP sebagai cadangan Anda. '
             'Bila Google Foto aktif di HP ini, foto dapat ikut tercadang ke akun Google di HP tersebut.\n\n'
             'Anda bisa mematikannya di Pengaturan > Simpan juga ke galeri.'),
         actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Mengerti'))],
@@ -201,7 +201,10 @@ class _BerandaState extends State<Beranda> with WidgetsBindingObserver {
     }
     return Scaffold(
       body: KeyedSubtree(key: ValueKey('tab$_tab'), child: halaman),
-      bottomNavigationBar: NavigationBar(
+      // Saat survei dalam posisi lanskap, bilah navigasi disembunyikan agar pratinjau lega.
+      bottomNavigationBar: (_tab == 0 && MediaQuery.of(context).orientation == Orientation.landscape)
+          ? null
+          : NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [

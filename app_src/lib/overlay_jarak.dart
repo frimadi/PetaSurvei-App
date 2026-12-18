@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'hitung_lebar.dart' show rollLayarDeg;
 
 /// Pitch dan roll kamera belakang dari akselerometer.
 /// Berdiri sendiri, jadi kompas.dart tidak perlu diubah.
@@ -24,6 +25,9 @@ class SudutKamera extends ChangeNotifier {
 
   /// Derajat kemiringan horizon pada layar (0 = HP lurus).
   double roll = 0;
+
+  /// True bila tampilan aplikasi sedang lanskap (diisi halaman survei). Menentukan rumus roll.
+  bool layarLanskap = false;
 
   bool siap = false;
 
@@ -52,7 +56,7 @@ class SudutKamera extends ChangeNotifier {
     pitchBawah = math.asin((a[2] / n).clamp(-1.0, 1.0)) * 180 / math.pi;
     // Saat HP hampir rata (kamera lurus ke bawah) roll tidak berarti: pertahankan.
     if (pitchBawah.abs() < 80) {
-      roll = math.atan2(a[0], a[1]) * 180 / math.pi;
+      roll = rollLayarDeg(a[0], a[1], layarLanskap);
     }
     siap = true;
     notifyListeners();

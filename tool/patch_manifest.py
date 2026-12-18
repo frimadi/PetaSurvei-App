@@ -29,6 +29,6 @@ if 'android:scheme="surveijalan"' not in s:   # tautan surveijalan://foto/ID dar
         '        <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>\n'
     )
     s = s.replace('</activity>', filt + '        </activity>', 1)
-s = re.sub(r'android:label="[^"]*"', 'android:label="Survei Jalan"', s, count=1)
+s = re.sub(r'android:label="[^"]*"', 'android:label="InfraSPECT"', s, count=1)
 open(p, 'w', encoding='utf-8').write(s)
 print('Manifest diperbarui')

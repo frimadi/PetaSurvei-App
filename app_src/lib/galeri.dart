@@ -2,7 +2,7 @@ import 'dart:io';
 import 'package:gal/gal.dart';
 import 'package:path_provider/path_provider.dart';
 
-const albumGaleri = 'Survei Jalan';
+const albumGaleri = 'InfraSPECT';
 
 /// Menyalin foto asli (tanpa tulisan) ke album galeri HP sebagai cadangan petugas.
 /// Mengembalikan false bila gagal (mis. izin ditolak); kegagalan tidak boleh menggagalkan foto survei.

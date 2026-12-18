@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -15,6 +16,7 @@ import 'halaman_antrean.dart';
 import 'kompas.dart';
 import 'pilih_ruas.dart';
 import 'sta.dart';
+import 'tempel_penggaris.dart';
 
 class HalamanSurvei extends StatefulWidget {
   final Gudang gudang;
@@ -36,6 +38,12 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
   bool _lebarOn = false;
   double _tinggiKam = 1.5;
   double _fovKam = 65;
+  // v0.12: letak penggaris (pecahan tinggi pratinjau di bawah tengah), terpisah untuk potret dan lanskap.
+  double _barisPotret = 0.18;
+  double _barisLanskap = 0.25;
+  bool _penggarisDiFoto = false;
+  Size _ukuranBox = Size.zero; // ukuran kotak pratinjau terakhir (untuk menempel penggaris ke foto)
+  bool _lanskapUi = false;
   Timer? _timer;
   final _ruas = TextEditingController();
   final _km = TextEditingController();
@@ -58,6 +66,12 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     _lebarOn = widget.gudang.baca('overlay_lebar', '0') == '1';
     _tinggiKam = (double.tryParse(widget.gudang.baca('tinggi_kamera', '1.5')) ?? 1.5).clamp(0.5, 2.5).toDouble();
     _fovKam = (double.tryParse(widget.gudang.baca('fov_kamera', '65')) ?? 65).clamp(50, 85).toDouble();
+    _barisPotret = (double.tryParse(widget.gudang.baca('baris_potret', '0.18')) ?? 0.18).clamp(0.03, 0.45).toDouble();
+    _barisLanskap = (double.tryParse(widget.gudang.baca('baris_lanskap', '0.25')) ?? 0.25).clamp(0.03, 0.45).toDouble();
+    _penggarisDiFoto = widget.gudang.baca('penggaris_di_foto', '0') == '1';
+    // Layar survei boleh berputar (lanskap kiri/kanan); halaman lain tetap potret.
+    SystemChrome.setPreferredOrientations(
+        [DeviceOrientation.portraitUp, DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
     if (_lebarOn) _sudut.mulai();
     _kompas.mulai();
     _timer = Timer.periodic(const Duration(milliseconds: 400), (_) {
@@ -69,6 +83,7 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
 
   @override
   void dispose() {
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _gpsSub?.cancel();
@@ -148,6 +163,41 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     }
   }
 
+  double get _barisAktif => _lanskapUi ? _barisLanskap : _barisPotret;
+
+  void _geserBaris(double dy) {
+    final tinggi = _ukuranBox.height <= 0 ? 400.0 : _ukuranBox.height;
+    final baru = (_barisAktif + dy / tinggi).clamp(0.03, 0.45).toDouble();
+    setState(() {
+      if (_lanskapUi) {
+        _barisLanskap = baru;
+      } else {
+        _barisPotret = baru;
+      }
+    });
+  }
+
+  void _simpanBaris() {
+    widget.gudang.tulis('baris_potret', _barisPotret.toStringAsFixed(3));
+    widget.gudang.tulis('baris_lanskap', _barisLanskap.toStringAsFixed(3));
+  }
+
+  void _setelUlangBaris() {
+    setState(() {
+      if (_lanskapUi) {
+        _barisLanskap = 0.25;
+      } else {
+        _barisPotret = 0.18;
+      }
+    });
+    _simpanBaris();
+  }
+
+  void _alihPenggarisDiFoto() {
+    setState(() => _penggarisDiFoto = !_penggarisDiFoto);
+    widget.gudang.tulis('penggaris_di_foto', _penggarisDiFoto ? '1' : '0');
+  }
+
   void _pesan(String t) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
@@ -190,23 +240,42 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     final pos = _pos!;
     final arah = _kompas.arah;
     final waktu = waktuSekarangIso();
-    // Layar terkunci potret, jadi kamera diberi tahu posisi HP saat ini
-    // (potret/lanskap) agar foto tersimpan dengan orientasi yang benar.
-    final posisiHp = _kompas.orientasi;
+    // v0.12: layar ikut berputar, jadi orientasi foto (potret/lanskap) mengikuti posisi HP.
+    // Keadaan penggaris dicatat sekarang, sebelum foto diambil, agar cocok dengan gambar.
+    final tempelPenggaris = _lebarOn && _penggarisDiFoto && _sudut.siap && _ukuranBox.width > 0;
+    final paramPenggaris = <String, dynamic>{
+      'lebarBox': _ukuranBox.width,
+      'tinggiBox': _ukuranBox.height,
+      'tinggi': _tinggiKam,
+      'pitch': _sudut.pitchBawah,
+      'roll': _sudut.roll,
+      'fov': _fovKam,
+      'baris': _barisAktif,
+    };
     try {
-      try {
-        await k.lockCaptureOrientation(posisiHp);
-      } catch (_) {}
       final x = await k.takePicture();
-      try {
-        await k.unlockCaptureOrientation();
-      } catch (_) {}
       final id = buatId(waktu);
       final nama = '$id.jpg';
-      await File(x.path).copy('${widget.gudang.dirFoto.path}/$nama');
+      final tujuan = '${widget.gudang.dirFoto.path}/$nama';
+      await File(x.path).copy(tujuan);
       try {
         await File(x.path).delete();
       } catch (_) {}
+      var infoPenggaris = '';
+      if (tempelPenggaris) {
+        try {
+          paramPenggaris['data'] = await File(tujuan).readAsBytes();
+          final hasil = await compute(tempelPenggarisKeFoto, paramPenggaris);
+          if (hasil != null) {
+            await File(tujuan).writeAsBytes(hasil, flush: true);
+            infoPenggaris = ' dengan penggaris';
+          } else {
+            infoPenggaris = ' (penggaris tidak bisa ditempel)';
+          }
+        } catch (_) {
+          infoPenggaris = ' (penggaris tidak bisa ditempel)';
+        }
+      }
       final t = Titik(
         id: id,
         foto: nama,
@@ -235,7 +304,7 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
       }
       if (mounted) {
         _catatan.clear();
-        _pesan('Foto tersimpan di HP$infoGaleri.');
+        _pesan('Foto tersimpan di HP$infoPenggaris$infoGaleri.');
       }
     } catch (e) {
       if (mounted) _pesan('Gagal mengambil foto.');
@@ -245,6 +314,8 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
   }
 
   /// Pratinjau utuh sesuai bentuk asli kamera (tidak dipotong), tanpa ditimpa kontrol.
+  /// v0.12: memakai CameraPreview (ikut orientasi layar potret/lanskap). Penggaris digambar
+  /// di atasnya dan bisa digeser naik-turun dengan jari.
   Widget _pratinjau() {
     final k = _kam;
     if (k == null || !k.value.isInitialized) {
@@ -256,37 +327,51 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
         ),
       );
     }
-    // previewSize berbentuk lanskap (sensor), layar aplikasi potret: rasio dibalik.
-    // buildPreview dipakai langsung (bukan CameraPreview) agar pratinjau tidak ikut
-    // berputar saat orientasi foto dikunci untuk jepretan lanskap.
     return Center(
-      child: AspectRatio(
-        aspectRatio: 1 / k.value.aspectRatio,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            k.buildPreview(),
-            if (_lebarOn)
-              IgnorePointer(
-                child: CustomPaint(
-                  painter: PelukisLebar(sudut: _sudut, tinggi: _tinggiKam, fov: _fovKam),
-                ),
-              ),
-            if (_lebarOn)
-              Positioned(
-                right: 8,
-                bottom: 30,
-                child: GestureDetector(
-                  onTap: _bukaKalibrasi,
-                  child: _chip(
-                    'Tinggi kamera ${_tinggiKam.toStringAsFixed(2).replaceAll('.', ',')} m',
-                    Colors.black54,
-                    ikon: Icons.edit,
+      child: CameraPreview(
+        k,
+        child: LayoutBuilder(builder: (ctx, box) {
+          _ukuranBox = box.biggest;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_lebarOn)
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragUpdate: (d) => _geserBaris(d.delta.dy),
+                  onVerticalDragEnd: (_) => _simpanBaris(),
+                  onDoubleTap: _setelUlangBaris,
+                  child: SizedBox.expand(
+                    child: CustomPaint(
+                      painter: PelukisLebar(
+                          sudut: _sudut, tinggi: _tinggiKam, fov: _fovKam, baris: _barisAktif),
+                    ),
                   ),
                 ),
-              ),
-          ],
-        ),
+              if (_lebarOn)
+                Positioned(
+                  right: 8,
+                  bottom: 30,
+                  child: GestureDetector(
+                    onTap: _bukaKalibrasi,
+                    child: _chip(
+                      'Tinggi kamera ${_tinggiKam.toStringAsFixed(2).replaceAll('.', ',')} m',
+                      Colors.black54,
+                      ikon: Icons.edit,
+                    ),
+                  ),
+                ),
+              if (_lebarOn)
+                Positioned(
+                  left: 8,
+                  bottom: 30,
+                  child: IgnorePointer(
+                    child: _chip('Geser ↕ memindah penggaris', Colors.black38, ikon: Icons.swap_vert),
+                  ),
+                ),
+            ],
+          );
+        }),
       ),
     );
   }
@@ -445,7 +530,7 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     if (mounted) setState(() {});
   }
 
-  Widget _panelBawah(Titik? terakhir) {
+  Widget _panelBawah(Titik? terakhir, {bool samping = false}) {
     final kosong = _ruas.text.trim().isEmpty;
     final ringkas = [
       kosong ? 'Isi nama jalan' : _ruas.text.trim(),
@@ -471,7 +556,7 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
               const SizedBox(width: 10),
               Expanded(
                 child: Text(ringkas,
-                    maxLines: 1,
+                    maxLines: samping ? 3 : 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 15, color: kosong ? Colors.red : null)),
               ),
@@ -523,47 +608,70 @@ class _HalamanSurveiState extends State<HalamanSurvei> with WidgetsBindingObserv
     final warnaGps = akurasi == null
         ? Colors.grey
         : (akurasi <= 10 ? Colors.green : (akurasi <= 20 ? Colors.orange : Colors.red));
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Container(
-                color: Colors.black,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _pratinjau(),
-                    Positioned(
-                      left: 8,
-                      top: 8,
-                      child: Wrap(spacing: 6, runSpacing: 6, children: [
-                        _chip(
-                            akurasi == null
-                                ? (_galatGps ?? 'Mencari GPS…')
-                                : 'GPS ±${akurasi.round()} m',
-                            warnaGps),
-                        _chip(arah == null ? 'Arah —' : 'Arah ${arah.round()}°', Colors.blueGrey),
-                        _chip(_kompas.lanskap ? 'Foto lanskap' : 'Foto potret', Colors.black54,
-                            ikon: Icons.screen_rotation),
-                        GestureDetector(
-                          onTap: _alihLebar,
-                          onLongPress: _lebarOn ? _bukaKalibrasi : null,
-                          child: _chip(
-                            _lebarOn ? 'Lebar: ON' : 'Lebar: OFF',
-                            _lebarOn ? Colors.teal : Colors.black54,
-                            ikon: Icons.straighten,
-                          ),
-                        ),
-                      ]),
-                    ),
-                  ],
+    // v0.12: tampilan mengikuti putaran HP. Rumus kemiringan penggaris butuh tahu orientasi layar.
+    final lanskap = MediaQuery.of(context).orientation == Orientation.landscape;
+    _lanskapUi = lanskap;
+    _sudut.layarLanskap = lanskap;
+
+    final pratinjau = Container(
+      color: Colors.black,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _pratinjau(),
+          Positioned(
+            left: 8,
+            top: 8,
+            child: Wrap(spacing: 6, runSpacing: 6, children: [
+              _chip(akurasi == null ? (_galatGps ?? 'Mencari GPS…') : 'GPS ±${akurasi.round()} m', warnaGps),
+              _chip(arah == null ? 'Arah —' : 'Arah ${arah.round()}°', Colors.blueGrey),
+              _chip(lanskap ? 'Foto lanskap' : 'Foto potret', Colors.black54, ikon: Icons.screen_rotation),
+              GestureDetector(
+                onTap: _alihLebar,
+                onLongPress: _lebarOn ? _bukaKalibrasi : null,
+                child: _chip(
+                  _lebarOn ? 'Lebar: ON' : 'Lebar: OFF',
+                  _lebarOn ? Colors.teal : Colors.black54,
+                  ikon: Icons.straighten,
                 ),
               ),
-            ),
-            _panelBawah(terakhir),
-          ],
-        ),
+              if (_lebarOn)
+                GestureDetector(
+                  onTap: _alihPenggarisDiFoto,
+                  child: _chip(
+                    _penggarisDiFoto ? 'Di foto: ON' : 'Di foto: OFF',
+                    _penggarisDiFoto ? Colors.teal : Colors.black54,
+                    ikon: Icons.photo_camera_outlined,
+                  ),
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+
+    return Scaffold(
+      body: SafeArea(
+        child: lanskap
+            ? Row(
+                children: [
+                  Expanded(child: pratinjau),
+                  SizedBox(
+                    width: 240,
+                    child: Container(
+                      color: Theme.of(context).colorScheme.surface,
+                      alignment: Alignment.center,
+                      child: SingleChildScrollView(child: _panelBawah(terakhir, samping: true)),
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                children: [
+                  Expanded(child: pratinjau),
+                  _panelBawah(terakhir),
+                ],
+              ),
       ),
     );
   }

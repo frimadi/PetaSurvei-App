@@ -108,7 +108,7 @@ class Perekam extends ChangeNotifier {
       distanceFilter: jarak.round(),
       intervalDuration: const Duration(seconds: 3),
       foregroundNotificationConfig: ForegroundNotificationConfig(
-        notificationTitle: 'Survei Jalan: merekam trase',
+        notificationTitle: 'InfraSPECT: merekam trase',
         notificationText: 'Perekaman berjalan. Ketuk untuk membuka aplikasi.',
         enableWakeLock: true,
         setOngoing: true,

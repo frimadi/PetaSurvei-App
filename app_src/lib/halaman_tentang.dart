@@ -70,8 +70,10 @@ class HalamanTentang extends StatelessWidget {
             'dan ID ruas). Jalan di luar SK boleh diketik manual. Pilih kondisi, isi STA (KM + meter) bila ada, '
             'catatan, dan nama petugas (semua opsional). Nama petugas diingat untuk foto berikutnya.'),
         _langkah(4, 'Ambil foto',
-            'Arahkan kamera sesuai arah jalan yang disurvei, lalu tekan Ambil foto. Foto potret atau lanskap '
-            'mengikuti posisi HP saat memotret.'),
+            'Arahkan kamera sesuai arah jalan yang disurvei, lalu tekan Ambil foto. Putar HP ke lanskap bila perlu: '
+            'tampilan ikut berputar dan foto tersimpan sesuai posisi HP. Chip Lebar menampilkan penggaris perkiraan '
+            'lebar jalan: ketuk Tinggi kamera untuk kalibrasi, geser jari naik-turun untuk memindah penggaris, '
+            'dan nyalakan Di foto agar penggaris ikut tertempel pada foto.'),
         _langkah(5, 'Kirim',
             'Foto dikirim otomatis saat aplikasi terbuka dan ada sinyal. Pantau di tab Antrean: menunggu, '
             'mengirim, terkirim, atau gagal. Foto gagal dicoba lagi tiap 2 menit.'),
@@ -110,7 +112,7 @@ class HalamanTentang extends StatelessWidget {
             'Di Pengaturan > Siapkan untuk lapangan, unduh foto titik survei per kecamatan atau ruas saat ada sinyal agar bisa dilihat tanpa sinyal.'),
         _judul(context, 'Catatan penting'),
         const Text(
-            '• Foto asli juga disalin ke album "Survei Jalan" di galeri HP (bisa dimatikan di Pengaturan). Hapus dari HP di aplikasi tidak menghapus salinan galeri maupun foto di Drive.\n'
+            '• Foto asli juga disalin ke album "InfraSPECT" di galeri HP (bisa dimatikan di Pengaturan). Hapus dari HP di aplikasi tidak menghapus salinan galeri maupun foto di Drive.\n'
             '• Tulisan pada foto (nama jalan, koordinat, arah, waktu, petugas) bisa dinyalakan di Pengaturan. Tulisan hanya ada pada foto yang dikirim ke Drive dan tidak ikut berubah bila data diedit kemudian.\n'
             '• Pengiriman hanya berjalan saat aplikasi terbuka.\n'
             '• Arah kompas bisa meleset di dekat logam atau kabel; jauhkan HP dari benda tersebut saat memotret.\n'
