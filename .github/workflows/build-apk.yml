@@ -34,9 +34,16 @@ jobs:
           grep -n "minSdk" "$f"
       - name: "[4] Pasang ikon aplikasi"
         run: |
+          R=build_app/android/app/src/main/res
           for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            cp app_icon/ic_launcher-$d.png build_app/android/app/src/main/res/mipmap-$d/ic_launcher.png
+            cp app_icon/ic_launcher-$d.png $R/mipmap-$d/ic_launcher.png
+            cp app_icon/ic_launcher_foreground-$d.png $R/mipmap-$d/ic_launcher_foreground.png
+            cp app_icon/ic_launcher_background-$d.png $R/mipmap-$d/ic_launcher_background.png
           done
+          # Ikon adaptif (Android 8 ke atas): latar dan lapisan depan terpisah, tanpa bingkai putih.
+          mkdir -p $R/mipmap-anydpi-v26
+          printf '%s\n' '<?xml version="1.0" encoding="utf-8"?>' '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">' '    <background android:drawable="@mipmap/ic_launcher_background"/>' '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>' '</adaptive-icon>' > $R/mipmap-anydpi-v26/ic_launcher.xml
+          cat $R/mipmap-anydpi-v26/ic_launcher.xml
       - name: "[5] Matikan lint-vital (bug plugin kamera)"
         run: |
           mkdir -p ~/.gradle/init.d
@@ -102,11 +109,11 @@ jobs:
           set -o pipefail
           flutter build apk --release 2>&1 | tee ../logs/build.log
       - name: "[11] Beri nama berkas APK"
-        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk SurveiJalan-v0.11.apk
+        run: cp build_app/build/app/outputs/flutter-apk/app-release.apk InfraSPECT-v0.12.apk
       - name: "[12] Cetak sidik jari tanda tangan (harus sama di setiap build)"
         run: |
           AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
-          "$AS" verify --print-certs SurveiJalan-v0.11.apk | grep -i "SHA-256" || true
+          "$AS" verify --print-certs InfraSPECT-v0.12.apk | grep -i "SHA-256" || true
       - name: "[13] Ringkasan per fitur (tanda galat)"
         if: always()
         run: python3 tool/ringkas_galat.py logs
@@ -114,7 +121,7 @@ jobs:
         if: success()
         with:
           name: survei-jalan-apk
-          path: SurveiJalan-v0.11.apk
+          path: InfraSPECT-v0.12.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
